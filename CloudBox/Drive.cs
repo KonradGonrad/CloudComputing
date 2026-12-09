@@ -1,0 +1,93 @@
+using Microsoft.EntityFrameworkCore;
+
+public static class Drive
+{
+    const long MaxBytes = 20_000_000;
+    static readonly string[] Extensions = [".pdf", ".docx", ".jpg", ".jpeg", ".png"];
+    static string Actor(HttpContext c) => c.User.Identity!.Name!;
+    static IQueryable<Document> Visible(DriveDb db, string actor) =>
+        db.Documents.Where(d => d.Owner == actor || db.Grants.Any(g => g.DocumentId == d.Id && g.User == actor));
+
+    public static void MapDrive(this WebApplication app)
+    {
+        var api = app.MapGroup("/api/files").RequireAuthorization();
+        api.MapGet("", async (DriveDb db, HttpContext c) =>
+        {
+            var actor = Actor(c);
+            var files = await Visible(db, actor).OrderBy(f => f.Name).Select(f => new {
+                f.Id, f.Name, f.Owner, canUpdate = f.Owner == actor || db.Grants.Any(g => g.DocumentId == f.Id && g.User == actor && g.CanUpdate),
+                versions = db.Revisions.Where(v => v.DocumentId == f.Id).OrderByDescending(v => v.Number).Select(v => new { v.Number, v.Bytes, v.Created }).ToList()
+            }).ToListAsync();
+            await Record(db, actor, "list", "ok");
+            return Results.Ok(files);
+        });
+        api.MapPost("", (DriveDb db, IStorage store, HttpContext c) => Upload(null, db, store, c));
+        api.MapPost("/{id:guid}/versions", (Guid id, DriveDb db, IStorage store, HttpContext c) => Upload(id, db, store, c));
+        api.MapGet("/{id:guid}/versions/{number:int}", Download);
+        Sharing.Map(api);
+        app.MapGet("/api/log", async (DriveDb db, HttpContext ctx) => await db.Events.AsNoTracking()
+            .Where(e => e.Actor == Actor(ctx) || db.Documents.Any(d => d.Owner == Actor(ctx) && d.Id == e.DocumentId))
+            .OrderByDescending(e => e.Id).Take(100).ToListAsync()).RequireAuthorization();
+    }
+
+    public static async Task Record(DriveDb db, string actor, string operation, string result, Guid? id = null, int? version = null)
+    {
+        db.Events.Add(new Audit { Actor = actor, Operation = operation, Result = result, DocumentId = id, Version = version });
+        await db.SaveChangesAsync();
+    }
+
+    static async Task<IResult> Download(Guid id, int number, DriveDb db, IStorage store, HttpContext c)
+    {
+        var actor = Actor(c);
+        var doc = await Visible(db, actor).SingleOrDefaultAsync(d => d.Id == id);
+        var rev = doc == null ? null : await db.Revisions.SingleOrDefaultAsync(v => v.DocumentId == id && v.Number == number);
+        if (doc == null || rev == null)
+        {
+            await Record(db, actor, "download", "denied or missing", id, number);
+            return Results.NotFound();
+        }
+        var stream = await store.Open(id, rev.StorageId, c.RequestAborted);
+        await Record(db, actor, "download opened", "ok", id, number);
+        return Results.File(stream, "application/octet-stream", doc.Name);
+    }
+
+    static async Task<IResult> Upload(Guid? id, DriveDb db, IStorage store, HttpContext c)
+    {
+        string actor = Actor(c), action = id.HasValue ? "update" : "upload";
+        var doc = id.HasValue ? await db.Documents.FindAsync(id.Value) : null;
+        if (id.HasValue && (doc == null || doc.Owner != actor && !await db.Grants.AnyAsync(g => g.DocumentId == id && g.User == actor && g.CanUpdate)))
+        {
+            await Record(db, actor, action, "denied", id);
+            return Results.StatusCode(403);
+        }
+        var file = c.Request.HasFormContentType ? (await c.Request.ReadFormAsync()).Files.GetFile("file") : null;
+        var name = Path.GetFileName(file?.FileName ?? "");
+        if (file == null || file.Length is < 1 or > MaxBytes || name.Length > 200 ||
+            !Extensions.Contains(Path.GetExtension(name), StringComparer.OrdinalIgnoreCase) ||
+            doc != null && !string.Equals(Path.GetExtension(name), Path.GetExtension(doc.Name), StringComparison.OrdinalIgnoreCase))
+        {
+            await Record(db, actor, action, "invalid file", id);
+            return Results.BadRequest("Choose a supported file of up to 20 MB. Updates must retain the extension.");
+        }
+        var target = doc ?? new Document { Id = Guid.NewGuid(), Owner = actor, Name = name };
+        var number = (await db.Revisions.Where(v => v.DocumentId == target.Id).MaxAsync(v => (int?)v.Number) ?? 0) + 1;
+        using var source = file.OpenReadStream();
+        string key;
+        try { key = await store.Put(target.Id, source, c.RequestAborted); }
+        catch (Exception) when (!c.RequestAborted.IsCancellationRequested)
+        {
+            await Record(db, actor, action, "storage error", target.Id);
+            return Results.StatusCode(503);
+        }
+        if (doc == null) db.Documents.Add(target);
+        db.Revisions.Add(new Revision { DocumentId = target.Id, Number = number, StorageId = key, Bytes = file.Length });
+        try { await Record(db, actor, action, "ok", target.Id, number); }
+        catch (DbUpdateException)
+        {
+            db.ChangeTracker.Clear();
+            await Record(db, actor, action, "metadata conflict", target.Id);
+            return Results.Conflict("Reload the file and retry.");
+        }
+        return Results.Ok(new { target.Id, number });
+    }
+}
