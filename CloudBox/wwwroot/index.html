@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CloudBox · Files</title><link rel="stylesheet" href="/style.css">
+<header><strong>CloudBox</strong><span>Team workspace</span><button id="logout" hidden>Sign out</button></header>
+<main><p id="status" role="status"></p>
+<section id="gate"><h1>Sign in</h1><form id="login"><label>Account<input name="name" autocomplete="username" required></label><label>Password<input type="password" name="password" autocomplete="current-password" required></label><button>Open workspace</button></form></section>
+<section id="desk" hidden><div class="top"><div><small id="account"></small><h1>File library</h1></div><form id="upload"><label>Upload a document or photo<input type="file" name="file" accept=".pdf,.docx,.jpg,.jpeg,.png" required></label><button>Upload</button></form></div>
+<p class="hint">PDF, DOCX, JPG or PNG · Up to 20 MB per version</p><div id="library"></div>
+<details id="audit"><summary>LogBook</summary><button id="refresh">Refresh activity</button><ol id="events"></ol></details></section></main>
+<script src="/app.js" defer></script></html>
