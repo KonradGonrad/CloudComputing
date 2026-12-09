@@ -1,0 +1,11 @@
+\begin{tikzpicture}[every node/.style={font=\small}]
+\foreach \x/\t in {0/Browser,3.8/API,7.6/Storage,11.4/Database}{
+\node[draw,fill=white] at (\x,0){\t}; \draw[dashed] (\x,-.3)--(\x,-5);}
+\draw[->] (0,-.7)--node[above]{POST file}(3.8,-.7);
+\draw[->] (3.8,-1.4)--node[above]{Check access and next number}(11.4,-1.4);
+\draw[->] (3.8,-2.1)--node[above]{Write bytes}(7.6,-2.1);
+\draw[dashed,->] (7.6,-2.8)--node[above]{Version key}(3.8,-2.8);
+\draw[->] (3.8,-3.5)--node[above]{Commit metadata and audit}(11.4,-3.5);
+\draw[dashed,->] (11.4,-4.1)--node[above]{Committed}(3.8,-4.1);
+\draw[dashed,->] (3.8,-4.7)--node[above]{File ID, number}(0,-4.7);
+\end{tikzpicture}

@@ -1,0 +1,11 @@
+\begin{tikzpicture}[every node/.style={font=\small},uc/.style={ellipse,draw,align=center,minimum width=3.3cm}]
+\draw[rounded corners] (2,-3) rectangle (8,1.1);
+\node at (5,.8){CloudBox};
+\node (member) at (0,0){Pilot member}; \node (owner) at (0,-2.5){File owner};
+\node[uc] (list) at (5,.1){List and download};
+\node[uc] (write) at (5,-.7){Upload a file};
+\node[uc] (ver) at (5,-1.5){Append a version};
+\node[uc] (grant) at (5,-2.4){Manage file access};
+\draw (member)--(list); \draw (member)--(write); \draw (owner)--(ver); \draw (owner)--(grant);
+\node (editor) at (10,-1.5){Granted editor}; \draw (editor)--(ver);
+\end{tikzpicture}
