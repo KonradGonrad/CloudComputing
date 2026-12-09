@@ -1,0 +1,169 @@
+\documentclass[12pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[margin=24mm]{geometry}
+\usepackage{graphicx,booktabs,tabularx,tikz,xcolor,parskip,hyperref}
+\usetikzlibrary{shapes.geometric}
+\definecolor{ink}{HTML}{123A40}
+\hypersetup{colorlinks=true,urlcolor=ink,linkcolor=ink,pdftitle={CloudBox project report}}
+\newcommand{\chapterpage}[1]{\clearpage\section{#1}}
+\newcommand{\sub}[1]{\subsection*{#1}}
+\begin{document}
+\thispagestyle{empty}
+\vspace*{27mm}
+{\large Cloud Computing Systems \par}
+\vspace{8mm}
+{\Huge\bfseries\color{ink} CloudBox\par}
+{\LARGE Document and photo exchange\par}
+\vspace{8mm}
+{\large Implementation report and laboratory 8 demonstration\par}
+\vfill
+\begin{tabular}{@{}ll}Team & Antoni Usajewicz, Fabian Rudnicki, Mateusz Jurek,\\
+& Konrad Kargul and Antoni Ciszewski\\
+Date & 9 December 2026\\
+Evaluation environment & Local HTTPS pilot with two accounts\\
+Target environment & Microsoft Azure\end{tabular}
+\clearpage
+\section*{Abstract}
+CloudBox lets a small team exchange documents and photos while the owner controls who can read a file or add a revision. The application keeps its original file name, gives each revision a number and lets an authorized reader download earlier content. A relational LogBook connects file operations with an account and time. The web client uses the same service for a phone-sized viewport and a desktop browser.
+ 
+The application targets Azure App Service, Azure SQL Database and private Blob Storage with versioning enabled. A second configuration uses SQLite and private disk files so a class can repeat the demonstration on one computer. Two independent sessions exercised upload, sharing, denial, replacement, retrieval of earlier bytes and revocation over local HTTPS. A browser check covered sign-in, history, sign-out and a 390-pixel viewport. Cloud provisioning and end-to-end testing against Azure remain open until the team has a subscription.
+\sub{Reading guide}
+\begin{tabularx}{\linewidth}{lX}
+3--5 & Introduction, reference products and acceptance requirements\\
+6--8 & Team responsibilities, architecture and upload sequence\\
+9--11 & Security, cloud setup and illustrated user guide\\
+12--14 & Acceptance evidence, conclusions and references
+\end{tabularx}
+\sub{Figures and terminology}
+Figure 1 shows user operations on page 5. Figure 2 identifies deployment components on page 7. Figure 3 follows an upload on page 8. Figure 4 shows the desktop library on page 11. API means application programming interface. ACL denotes the per-document access list. HTTPS is HTTP protected by TLS. SQL is the relational database query language.
+\chapterpage{Introduction}
+A team preparing a report needs to exchange drafts and photos from more than one device. An attachment in a message can be opened by its recipient, yet that message gives the owner little help when a corrected draft must replace the first submission. Which copy did the reviewer download? Could they replace a draft by mistake? Can the team still retrieve the first submission after a correction? Those questions define the problem addressed by CloudBox.
+\sub{A concrete exchange}
+Antoni uploads a PDF and gives Fabian read access. Fabian opens the file from a separate session. The first grant permits download, while the owner retains control over updates. Antoni then submits a corrected PDF. Fabian can download either revision and inspect its recorded size and time. If the owner removes the grant, the next download request must fail even when Fabian has saved the address. Copies already downloaded remain on the recipient's device.
+\sub{Why use a cloud service?}
+The browser needs one HTTPS endpoint irrespective of the user's device. Object storage gives the application a stable place for file content. A database can answer relational questions about accounts, permissions, documents and recorded activity. Keeping that distinction visible makes this a suitable cloud-computing exercise. It also introduces a failure boundary between transferring bytes and publishing a new revision.
+\sub{Approach and outcome}
+The project implements the complete interaction in one ASP.NET Core service. The browser requests named operations from the service, which enforces authorization before reading or writing content. The local pilot exercises the same routes as the Azure configuration. Its tests support claims about application behavior. The Azure configuration is an implementation deliverable whose integration still requires a deployed acceptance run.
+\chapterpage{Existing solutions}
+The original proposal compared Google Drive, OneDrive and Dropbox using file access, replacement and historical retrieval as common tasks. These products provided reference interactions for the pilot. The comparison below describes design choices, with product documentation listed in the references.
+\sub{Google Drive}
+Drive's viewer and editor roles distinguish receiving a document from changing it. The CloudBox owner expresses that distinction with one named grant per recipient. Live co-authoring and comments would require a document editor, which is outside the laboratory scenario. The pilot treats PDF and DOCX content as opaque bytes.
+\sub{OneDrive}
+A version history gives a reviewer a way back to an earlier file. CloudBox makes this operation explicit by attaching a download link to each numbered revision. A recipient can compare the first and second submission without renaming either file or asking its author to resend a copy.
+\sub{Dropbox}
+File recovery illustrates why an earlier version needs an identifiable point in time. CloudBox records the timestamp, exact byte count and a storage identifier alongside the user-facing number. Retention and deletion rules would need an operational policy for a longer-lived service.
+\sub{Research method and trade-off}
+The comparison uses product support material and the course proposal. Implementation evaluation uses controlled requests against the team's own pilot. The project prioritizes server-enforced access and evidence of retrieval over feature breadth. A native mobile app, automatic synchronization and collaborative document editing would add work with little effect on this acceptance scenario.
+\chapterpage{Specification and success criteria}
+\begin{center}\input{uml/use-cases}\end{center}
+\textit{Figure 1. Pilot use cases. A member reads files they own or can access.}
+\sub{Pilot contract}
+Up to ten configured accounts can be provisioned at startup. Each signed-in account may create a file in its own library. The owner can grant read or update access on that file. Update includes read. Only an owner manages grants. The service accepts a nonempty file up to 20,000,000 bytes with a PDF, DOCX, JPG, JPEG or PNG extension. A replacement must retain the extension of the document.
+\sub{Acceptance conditions}
+An anonymous client must receive HTTP 401 for a protected list. A reader must retrieve the original bytes and receive HTTP 403 for an update. After replacement the list must expose date, byte count and revision number for each entry. Earlier bytes must remain retrievable. After revocation, the recipient must lose visibility and direct download access. Activity records must identify the actor and outcome of the demonstrated operations.
+\sub{Scope of validation}
+The browser check used desktop Chrome and a narrow viewport. Physical-device compatibility, throughput under concurrent load and a deployed Azure endpoint require separate evaluation. Extension validation bounds the pilot workflow. It does not inspect the contents of an uploaded file.
+\chapterpage{Management and responsibilities}
+The five review and presentation areas below distribute the 17 repository changes as evenly as possible. The numbers refer to chronological commits on the main branch. Git records the actual committing identity. The allocation describes responsibility for understanding, reviewing and presenting each area.
+\begin{center}\begin{tabularx}{\linewidth}{@{}lXl@{}}\toprule
+Presenter & Review area & Commits\\\midrule
+Antoni Usajewicz & Course scope, user interface and user-facing evidence & 1, 8, 12\\
+Fabian Rudnicki & Data model, storage and version behavior & 3, 5, 13\\
+Mateusz Jurek & Sessions, permissions and transfer rules & 4, 6, 7\\
+Konrad Kargul & Application host, local and Azure setup, handover & 2, 9, 11, 17\\
+Antoni Ciszewski & Verification, report, presentation and live demonstration & 10, 14, 15, 16\\\bottomrule
+\end{tabularx}\end{center}
+\sub{Milestones}
+The lab 5 proposal establishes the design and acceptance scenario. Lab 8 demonstrates the local implementation and reports which behaviors passed. The next integration milestone is to repeat the exchange against a provisioned subscription. The course schedule reserves lab 12 for further progress and lab 14 for delivery.
+\sub{Handoffs and risks}
+The presenter responsible for a module can reproduce its evidence from the source tree. Account handling precedes permission testing. Blob versioning precedes cloud upload testing. The acceptance tests and slides describe the same revision workflow. No independent review or meeting attendance is inferred from commit ownership.
+\chapterpage{Architecture}
+\begin{center}\resizebox{\linewidth}{!}{\input{uml/components}}\end{center}
+\textit{Figure 2. Target deployment. App Service hosts the ASP.NET Core component.}
+\sub{Application and data}
+The browser loads static HTML, CSS and JavaScript from the application origin. The application combines Identity, session cookies, API routing and the access checks. Entity Framework Core persists Identity tables alongside documents, revisions, grants and audit events. A grant key combines one document and one canonical account name. A unique index protects the revision number within each document.
+\sub{Storage interface}
+The API writes a stream to storage and receives a revision identifier. Reading requires the document ID and stored revision identifier. Azure uses the same blob name for successive writes and returns a version ID. Local storage writes a new disk object for every revision. In both cases the database points to the exact content that the API can publish.
+\sub{Operational boundary}
+The application exposes only its web root as static content. Private file paths, connection strings and generated pilot passwords remain outside that directory. Clients receive the logical file ID and revision number. All file downloads pass through the application and its access check.
+\chapterpage{An upload from request to publication}
+\begin{center}\resizebox{\linewidth}{!}{\input{uml/upload}}\end{center}
+\textit{Figure 3. Successful revision upload. The database is the publication boundary.}
+\sub{Consistent visibility}
+The handler checks ownership or an update grant for a replacement. It validates file size and extension, computes the next sequence number and sends the stream to storage. Only after receiving a version identifier does it insert the revision and the successful audit row together. A failed transfer cannot create a downloadable database entry.
+\sub{Failure and concurrency}
+Two simultaneous requests may select the same next number. The database accepts at most one matching revision. A conflict response tells the client to reload. A completed storage write followed by a database failure can leave an unreferenced object version. It is invisible to the library but consumes space. Before operating at scale, add reconciliation that compares storage versions with committed metadata and preserves in-flight writes.
+\sub{Downloading}
+A read checks visibility, resolves a numbered revision and opens its exact storage object. The LogBook records when a download stream opens. The server cannot infer from this event alone that a recipient saved every byte. The acceptance test verifies the returned bytes at the client.
+\chapterpage{Security controls}
+\sub{Identity and transport}
+ASP.NET Core Identity hashes passwords and applies its lockout policy to failed sign-ins for existing accounts. The pilot creates users from startup configuration. A Secure, HttpOnly cookie carries the authenticated session and uses Strict SameSite behavior. Logout clears the cookie. The local launcher creates a self-signed certificate for localhost. App Service deployment requests HTTPS-only access.
+\sub{Authorization}
+The server filters the list by owner or grant. Every numbered download resolves the grant again, so a saved address cannot restore revoked permissions. Only the owner can change a grant. A read-only user's direct update attempt receives HTTP 403. The browser renders controls using the permissions returned by the API. A custom header on state-changing requests and the same-origin browser policy restrict form submissions from other origins.
+\sub{Audit scope}
+LogBook shows the most recent 100 visible records. A user sees their own events and activity on documents they own. Rows can include the account, UTC time, action, result, document ID and number. Unknown login attempts are recorded under a generic actor. The pilot does not provide an administrative audit browser, tamper-evident logging or a retention job.
+\sub{Operational risks}
+The deployment script uses a storage account connection string and SQL administrator credentials. Access to app configuration therefore affects the security of stored content. A production rollout should replace these credentials with a scoped managed identity, separate schema setup from runtime privileges, configure backup and retention, and add content scanning. No secrets belong in Git or slide screenshots.
+\chapterpage{Azure deployment and cost ownership}
+\sub{Services provisioned by the script}
+A Linux B1 App Service plan hosts the published .NET application. A Standard LRS StorageV2 account contains a private documents container. The script enables Blob versioning and disables public blob access. A Basic Azure SQL database stores accounts and metadata. SQL firewall rules allow the web application's listed outbound addresses. Changing the hosting plan can require updating those rules.
+\sub{Subscription handover}
+The operator signs in locally using Azure CLI, selects the subscription and verifies its ID. Agree on the resource group, allowed region, naming prefix and spending limit before provisioning. Availability of the plan, quotas and applicable pricing depend on the subscription. Set a budget alert in Cost Management and agree when to remove the dedicated group.
+\sub{Cloud verification}
+After publication, open the HTTPS URL. Sign in with each configured account. Upload a small test file, compare old and new downloads and inspect the LogBook. In the Azure portal, verify private container access and the presence of version IDs for one blob. Reopen the site after an application restart and confirm that the same history remains. Record the deployment date, region and observed result for the final presentation.
+\sub{Current status}
+The script passed a shell syntax check. No subscription was supplied for this report. Resource creation, SQL firewall connectivity, service quota and remote version retrieval remain unverified. Local test results apply only to the local providers.
+\chapterpage{User guide}
+\includegraphics[width=\linewidth,height=.39\textheight,keepaspectratio]{evidence/library.png}
+
+\textit{Figure 4. Owner view during the local HTTPS test, with history expanded.}
+\begin{enumerate}
+\item Run \texttt{scripts/local.sh} from the repository. Open the localhost URL and use the password generated for the chosen account. Keep two browser profiles or a private window for the second account.
+\item As Antoni, choose a PDF and select Upload. Open Version history to see its date and byte count. Enter \texttt{fabian} as the pilot account, select read and save access.
+\item In Fabian's window, reload the library and download v1. The read-only view offers a download. To demonstrate server-side denial, run the supplied acceptance script on the local pilot.
+\item As Antoni, select a corrected PDF under Replacement file and add a version. Refresh Fabian's page. Download v2, then v1. Both keep the original logical name.
+\item Open LogBook and refresh activity. As owner, choose remove for Fabian and save. Reload Fabian's library. Sign out of each session when finished.
+\end{enumerate}
+\chapterpage{Results and evaluation}
+\begin{tabularx}{\linewidth}{@{}p{.27\linewidth}X@{}}\toprule
+Local check & Observed result\\\midrule
+Session isolation & Anonymous file list returned 401. Both named users signed in independently. Logout removed reader access.\\
+Input validation & An upload with an unsupported extension returned 400.\\
+Private by default & A second account could neither list the new document nor fetch its first version before sharing.\\
+Read-only share & Reader received the original bytes. Direct update and grant-management requests returned 403.\\
+Version history & Downloads of both revisions matched their original byte arrays. List metadata contained dates, sequence numbers and correct sizes.\\
+Change of access & An editor grant enabled a further revision. Removing it prevented direct retrieval.\\
+Audit trail & Owner-visible history included the denied operation on the document.\\
+Browser & Chrome opened history at desktop width. The 390-pixel viewport had no horizontal overflow. Sign-out returned to the login form.\\\bottomrule
+\end{tabularx}
+\sub{How to repeat the evaluation}
+Start the local pilot and run \texttt{python3 tests/smoke.py} in another terminal. The test trusts the generated local certificate, uses separate cookie jars and generates a new logical document on each run. Its byte fixtures isolate transfer semantics. Use actual example documents during the browser demonstration.
+\sub{Evidence limits}
+The build completed with zero warnings and errors. The test did not simulate storage outages, measure latency under load, perform a security assessment or verify cloud billing.
+\chapterpage{Conclusions}
+The most useful result of the pilot is that two accounts can disagree about what actions are available on the same document, and the server consistently applies that distinction. Once the owner shared the file, the reader could download it. Sending an update request directly still produced a denial. After revocation, even a previously valid version address stopped working. This is the behavior that makes a shared library materially different from a directory of public links.
+\sub{What the version test established}
+The application maintains a stable logical document even when its bytes change. Downloading version one after publishing version two returned the original payload. Recording the byte count made it possible to check the metadata independently from the content. The client-side comparison also supplied stronger evidence of a complete transfer than an audit entry alone.
+\sub{Technical lessons}
+Object writes and database commits occur in different systems. Publishing the metadata only after a successful storage write keeps an incomplete upload out of the visible library. The reverse failure still matters: storage can contain an object that the database never publishes. A longer-lived installation needs reconciliation, capacity monitoring and retention rules. Access control and operational housekeeping solve different parts of this problem.
+\sub{Next evaluation}
+The local demonstration meets the tested application-level criteria. The remaining course requirement is to store and retrieve actual files on Azure. Provision the resources within an agreed budget, repeat the two-account exercise, inspect the native version IDs and record the results. After that test the team can report which parts behaved identically across providers and where the cloud deployment required adjustment. Additional work can then focus on managed identity, safer credential rotation and testing on physical phones.
+\chapterpage{References and reproduction material}
+\sub{Project and course material}
+Cloud Computing Systems laboratory. Project assignment, assessment criteria and laboratory schedule. The team compared file sharing and revision history in its initial proposal.
+\sub{Product documentation}
+\begin{itemize}
+\item Dropbox. \href{https://help.dropbox.com/delete-restore/version-history-overview}{Version history overview}.
+\item Google. \href{https://support.google.com/drive/answer/2494822}{Share files from Google Drive}.
+\item Microsoft. \href{https://support.microsoft.com/en-us/office/restore-a-previous-version-of-a-file-stored-in-onedrive-159cad6d-d76e-4981-88ef-de6e96c93893}{Restore a previous version of a file stored in OneDrive}.
+\end{itemize}
+\sub{Microsoft Learn implementation references}
+Consulted 9 December 2026.
+\begin{itemize}
+\item \href{https://learn.microsoft.com/en-us/azure/storage/blobs/versioning-overview}{Blob versioning overview}. Version IDs and storage retention.
+\item \href{https://learn.microsoft.com/en-us/azure/app-service/configure-language-dotnetcore}{Configure an ASP.NET Core app for Azure App Service}. Deployment and runtime selection.
+\item \href{https://learn.microsoft.com/en-us/cli/azure/authenticate-azure-cli-interactively}{Sign in interactively using Azure CLI}. Operator login and subscription selection.
+\end{itemize}
+\sub{Repository annex}
+\texttt{CloudBox/} contains the application. The local launcher is in \texttt{scripts/}. Provisioning is in \texttt{deploy/}. The API acceptance scenario is in \texttt{tests/}. Diagram sources and browser screenshots accompany this report. The final report covers the subsequent Azure deployment.
+\end{document}
