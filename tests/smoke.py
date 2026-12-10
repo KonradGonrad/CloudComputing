@@ -39,6 +39,15 @@ def request(client, path, body=None, status=200, file=None):
         return json.loads(payload) if payload and "json" in response.headers.get("Content-Type","") else payload
 
 
+new_user = session()
+credentials = {"name": "test-" + uuid.uuid4().hex, "password": uuid.uuid4().hex + "Az1!"}
+request(new_user, "register", {**credentials, "password": "short"}, status=400)
+request(new_user, "register", credentials, status=204)
+assert request(new_user, "me")["name"] == credentials["name"]
+request(new_user, "logout", {}, 204)
+request(new_user, "register", credentials, status=400)
+request(new_user, "login", credentials)
+
 owner, reader = session(), session()
 request(reader, "files", status=401)
 for client, user in [(owner, "antoni"), (reader, "fabian")]:
@@ -59,12 +68,14 @@ assert request(reader, path+"/versions/2") == second
 assert request(reader, path+"/versions/1") == first
 versions = next(f["versions"] for f in request(reader, "files") if f["id"] == doc)
 assert [(v["number"], v["bytes"]) for v in versions] == [(2,len(second)),(1,len(first))]
-assert all(v["created"] for v in versions)
+assert all(v["created"].endswith("Z") for v in versions)
 request(owner,path+"/access",{"name":"fabian","role":"update"},204)
 request(reader,path+"/versions",file=("report.pdf",b"third version"))
 request(owner,path+"/access",{"name":"fabian","role":"remove"},204)
 request(reader,path+"/versions/3",status=404)
-assert any(e["documentId"]==doc and e["result"]=="denied" for e in request(owner,"log"))
+events = request(owner, "log")
+assert any(e["documentId"]==doc and e["result"]=="denied" for e in events)
+assert all(e["utc"].endswith("Z") for e in events)
 request(reader,"logout",{},204)
 request(reader,"files",status=401)
 print("PASS: HTTPS login, upload, validation, isolation, sharing, denial, historical bytes, metadata, delegated update, revocation, audit and logout")

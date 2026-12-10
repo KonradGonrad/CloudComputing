@@ -16,6 +16,20 @@ public static class Accounts
 
     public static void MapAccounts(this WebApplication app)
     {
+        app.MapPost("/api/register", async (Login input, UserManager<IdentityUser> users, SignInManager<IdentityUser> sign) =>
+        {
+            var name = input.Name?.Trim();
+            if (string.IsNullOrEmpty(name) || name.Length > 256 || string.IsNullOrEmpty(input.Password))
+                return Results.BadRequest("Enter a valid account name and password.");
+
+            var user = new IdentityUser(name);
+            var result = await users.CreateAsync(user, input.Password);
+            if (!result.Succeeded)
+                return Results.BadRequest(string.Join(" ", result.Errors.Select(error => error.Description)));
+
+            await sign.SignInAsync(user, isPersistent: false);
+            return Results.NoContent();
+        });
         app.MapPost("/api/login", async (Login input, SignInManager<IdentityUser> sign, DriveDb db) =>
         {
             var user = await sign.UserManager.FindByNameAsync(input.Name);

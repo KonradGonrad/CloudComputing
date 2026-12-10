@@ -11,6 +11,11 @@ public class DriveDb(DbContextOptions<DriveDb> options) : IdentityDbContext<Iden
     protected override void OnModelCreating(ModelBuilder b)
     {
         base.OnModelCreating(b);
+        // Both database providers store UTC timestamps without preserving DateTime.Kind.
+        b.Entity<Revision>().Property(r => r.Created).HasConversion(
+            value => value, value => DateTime.SpecifyKind(value, DateTimeKind.Utc));
+        b.Entity<Audit>().Property(e => e.Utc).HasConversion(
+            value => value, value => DateTime.SpecifyKind(value, DateTimeKind.Utc));
         b.Entity<Grant>().HasKey(g => new { g.DocumentId, g.User });
         b.Entity<Revision>().HasIndex(r => new { r.DocumentId, r.Number }).IsUnique();
     }

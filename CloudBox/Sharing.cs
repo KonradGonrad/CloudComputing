@@ -16,7 +16,7 @@ public static class Sharing
             }
             var user = await users.FindByNameAsync(input.Name);
             if (user?.UserName == null || user.UserName == actor || input.Role is not ("read" or "update" or "remove"))
-                return Results.BadRequest("Choose another pilot account and a valid permission.");
+                return Results.BadRequest("Choose another account and a valid permission.");
             var grant = await db.Grants.FindAsync(id, user.UserName);
             if (input.Role == "remove") { if (grant != null) db.Grants.Remove(grant); }
             else
