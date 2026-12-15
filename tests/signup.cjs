@@ -19,6 +19,8 @@ const assert = require('node:assert/strict')
       if (path === '/api/me') return route.fulfill({ status: 401 })
       if (path === '/api/register') {
         calls++
+        if (calls === 2)
+          return route.fulfill({ status: 503, json: 'Mail unavailable' })
         await hold
         return route.fulfill({ status: 204 })
       }
@@ -31,13 +33,16 @@ const assert = require('node:assert/strict')
     await page.goto('https://test.invalid/')
     await page.click('[href="#register"]')
     await page.waitForSelector('form[data-form=register]')
-    for (const [name, value] of Object.entries({
-      name: 'example',
-      email: 'example@example.test',
-      password: 'Example1!',
-      confirm: 'Example1!',
-    }))
-      await page.fill('[name=' + name + ']', value)
+    async function fillSignup() {
+      for (const [name, value] of Object.entries({
+        name: 'example',
+        email: 'example@example.test',
+        password: 'Example1!',
+        confirm: 'Example1!',
+      }))
+        await page.fill('[name=' + name + ']', value)
+    }
+    await fillSignup()
     await page.locator('form .primary').click()
     await page.waitForTimeout(100)
     assert.equal(calls, 1)
@@ -63,6 +68,21 @@ const assert = require('node:assert/strict')
     await page.waitForSelector('form[data-form=login]')
     assert.equal(calls, 1)
     console.log('PASS: pending, single request, confirmed send and sign-in')
+    await page.click('[href="#register"]')
+    await page.waitForSelector('form[data-form=register]')
+    await fillSignup()
+    await page.locator('form .primary').click()
+    await page.getByText('Mail unavailable').waitFor()
+    assert.equal(calls, 2)
+    assert.ok(await page.locator('form .primary').isEnabled())
+    assert.equal(
+      await page.locator('[name=email]').inputValue(),
+      'example@example.test',
+    )
+    assert.equal(await page.locator('.sending').count(), 0)
+    console.log(
+      'PASS: failed email request restores the form without a success message',
+    )
   } finally {
     await browser.close()
   }
