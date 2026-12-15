@@ -37,8 +37,7 @@ public static class Library
     public static void MapLibrary(this WebApplication app)
     {
         var api = app.MapGroup("/api").RequireAuthorization();
-        api.MapGet("/folders", (HttpContext c, DriveDb db) =>
-            db.Folders.Where(f => f.Owner == c.User.Identity!.Name).OrderBy(f => f.Name).ToListAsync());
+        api.MapGet("/folders", Sharing.Folders);
         api.MapPost("/folder", async (Change i, HttpContext c, DriveDb db) =>
         {
             var owner = c.User.Identity!.Name!;
@@ -50,6 +49,7 @@ public static class Library
                 if (folders.Values.Any(f => f.Parent == i.Id) || await db.Documents.AnyAsync(d => d.FolderId == i.Id && d.Deleted == null))
                     return Results.BadRequest("Move files and subfolders first.");
                 await db.Documents.Where(d => d.FolderId == i.Id).ExecuteUpdateAsync(s => s.SetProperty(d => d.FolderId, (Guid?)null));
+                db.Grants.RemoveRange(db.Grants.Where(g => g.DocumentId == i.Id));
                 db.Folders.Remove(folders[i.Id.Value]);
             }
             else
@@ -68,7 +68,7 @@ public static class Library
         api.MapPost("/change", async (Change i, HttpContext c, DriveDb db, IStorage store, Limits limits) =>
         {
             var actor = c.User.Identity!.Name!;
-            var doc = await Drive.Visible(db, actor).SingleOrDefaultAsync(d => d.Id == i.Id);
+            var doc = await Drive.Visible(db, actor, (await Sharing.Rights(db, actor)).Keys.ToArray()).SingleOrDefaultAsync(d => d.Id == i.Id);
             if (doc == null) return Results.NotFound();
             if (i.Action == "star" && doc.Deleted == null)
             {
