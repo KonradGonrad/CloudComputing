@@ -171,18 +171,18 @@ function enter(mode, msg) {
   gate()
   if (msg) toast(msg)
 }
-const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
-async function registerAccount(form,data) {
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+async function registerAccount(form, data) {
   if (registering) return
   registering = true
   const send = form.querySelector('.primary')
   send.disabled = true
   form.inert = true
-  form.setAttribute('aria-busy','true')
-  form.querySelector('.error').textContent=''
+  form.setAttribute('aria-busy', 'true')
+  form.querySelector('.error').textContent = ''
   const status = document.createElement('div')
   status.className = 'sending'
-  status.setAttribute('role','status')
+  status.setAttribute('role', 'status')
   status.innerHTML = `<div class="delivery" aria-hidden="true"><i class="spinner"></i>
     <svg viewBox="0 0 120 62"><g class="letter"><rect x="7" y="12" width="32" height="22" rx="3"/><path d="m8 14 15 11 15-11"/></g>
     <path d="M66 43V26a13 13 0 0 1 13-13h20a13 13 0 0 1 13 13v17H66Zm13-30a13 13 0 0 1 13 13v17M72 27h14M89 43v14m6-14v14"/></svg></div>
@@ -191,22 +191,27 @@ async function registerAccount(form,data) {
   try {
     await api('register', data)
     status.classList.add('sent')
-    status.querySelector('strong').textContent='Verification email sent'
-    status.querySelector('small').textContent='Check your inbox, then sign in.'
+    status.querySelector('strong').textContent = 'Verification email sent'
+    status.querySelector('small').textContent =
+      'Check your inbox, then sign in.'
     await delay(1900)
-    enter('login','Check your inbox to verify your email.')
+    enter('login', 'Check your inbox to verify your email.')
   } finally {
     registering = false
     status.remove()
-    form.inert=false
+    form.inert = false
     form.removeAttribute('aria-busy')
-    send.disabled=false
+    send.disabled = false
   }
 }
 async function authenticate(mode, data) {
   const params = new URLSearchParams(location.hash.split('?')[1])
   if (mode === 'verify' || mode === 'reset')
-    Object.assign(data, { id: params.get('id'), email: params.get('email') || '', token: params.get('token') })
+    Object.assign(data, {
+      id: params.get('id'),
+      email: params.get('email') || '',
+      token: params.get('token'),
+    })
   if (mode === 'login') remember = !!data.remember
   if (mode === 'login' || mode === 'code') {
     const r = await api(mode, { ...data, remember })
@@ -324,7 +329,7 @@ function visible() {
       return page === 'files'
         ? own(f) && f.folderId === parent
         : page === 'shared'
-          ? !own(f)
+          ? !own(f) && f.folderId === parent
           : page === 'star'
             ? f.star
             : page === 'recent'
@@ -349,7 +354,7 @@ function tile(f) {
   const v = f.versions[0]
   return `<div class="tile" data-file="${f.id}">
  <input type="checkbox" aria-label="Select ${esc(f.name)}" value="${f.id}" ${selected.has(f.id) ? 'checked' : ''}>
- <button class="filename ghost" data-act="${f.deleted ? 'menu' : 'preview'}" data-id="${f.id}">${img(f) && !f.deleted ? `<img loading="lazy" alt="" src="${url(f)}?preview">` : icon('file')}<span>${esc(f.name)}${!own(f) ? '<small>By ' + esc(f.owner) + '</small>' : f.grants.length ? '<small>Shared</small>' : ''}</span></button>
+ <button class="filename ghost" data-act="${f.deleted ? 'menu' : 'preview'}" data-id="${f.id}">${img(f) && !f.deleted ? `<img loading="lazy" alt="" src="${url(f)}?preview">` : icon('file')}<span>${esc(f.name)}${!own(f) ? '<small>By ' + esc(f.owner) + '</small>' : accessRows(f).length ? '<small>Shared</small>' : ''}</span></button>
  ${time(f.deleted || v.created)}<small>${size(v.bytes)}</small>
  ${f.deleted ? '<span></span>' : btn('star', f.star ? 'Remove favorite' : 'Add favorite', 'star', 'square ghost ' + (f.star ? 'filled' : ''), f.id)}
  ${btn('menu', 'File actions', 'more', 'square ghost', f.id)}</div>`
@@ -399,13 +404,15 @@ async function render() {
   const list = visible()
   const sub = query
     ? []
-    : page === 'files'
-      ? folders.filter((f) => f.parent === parent)
+    : ['files', 'shared'].includes(page)
+      ? folders.filter(
+          (f) => own(f) === (page === 'files') && f.parent === parent,
+        )
       : []
   const here = page === 'files' && !query
   const crumbs =
-    here && parent
-      ? btn('open', 'My files', '', 'ghost') +
+    (here || (page === 'shared' && !query)) && parent
+      ? btn('open', title, '', 'ghost') +
         parents(parent)
           .map((f) => ' / ' + btn('open', f.name, '', 'ghost', f.id))
           .join('')
@@ -425,7 +432,7 @@ async function render() {
    .join(
      '',
    )}</select>${btn('order', direction === 1 ? '↑' : '↓')}${btn('list', 'List', 'list', 'square ghost ' + (!grid ? 'active' : ''))}${btn('grid', 'Grid', 'grid', 'square ghost ' + (grid ? 'active' : ''))}</div></div>
- ${sub.length ? '<div class="folders">' + sub.map((f) => `<div>${btn('open', f.name, 'files', 'ghost', f.id)}${btn('editfolder', 'Edit folder', 'more', 'square ghost', f.id)}</div>`).join('') + '</div>' : ''}
+ ${sub.length ? '<div class="folders">' + sub.map((f) => `<div>${btn('open', f.name, 'files', 'ghost', f.id)}${own(f) ? btn('share', 'Share folder', 'shared', 'square ghost', f.id) + btn('editfolder', 'Edit folder', 'more', 'square ghost', f.id) : '<small>' + (f.canUpdate ? 'Editor' : 'Viewer') + '</small>'}</div>`).join('') + '</div>' : ''}
  <div id="selection"></div>
  ${list.length ? `<div class="table ${grid ? 'grid' : ''}"><div class="columns"><input type="checkbox" id="all" aria-label="Select all"><span>Name</span><span>${page === 'trash' ? 'Deleted' : 'Modified'}</span><span>Size</span></div>${list.map(tile).join('')}</div>` : sub.length ? '' : `<div class="empty">${icon(here ? 'upload' : query ? 'search' : page)}<h2>${query || filter ? 'No matching files' : here ? 'Drop your first file here' : page === 'trash' ? 'Trash is empty' : 'No files yet'}</h2>${here && !filter ? `<p>PDF, DOCX, JPG or PNG · Up to ${size(me.limits.file)} each</p>${btn('upload', 'Choose files', 'plus')}` : ''}</div>`}
  ${list.length && here ? '<p class="hint">Drop files anywhere to upload</p>' : ''}`
@@ -449,7 +456,7 @@ function dialog(title, body, mode, id = '', save = 'Save') {
 }
 const destination = (current, skip) =>
   `<label>Location<select name="parent"><option value="">My files</option>${folders
-    .filter((f) => !parents(f.id).some((p) => p.id === skip))
+    .filter((f) => own(f) && !parents(f.id).some((p) => p.id === skip))
     .map(
       (f) =>
         `<option value="${f.id}" ${current === f.id ? 'selected' : ''}>${esc(
@@ -459,6 +466,58 @@ const destination = (current, skip) =>
         )}</option>`,
     )
     .join('')}</select></label>`
+function resource(id) {
+  return files.find((x) => x.id === id) || folders.find((x) => x.id === id)
+}
+function accessRows(item) {
+  const people = new Map()
+  for (const source of [
+    item,
+    ...parents(item.versions ? item.folderId : item.parent),
+  ]) {
+    for (const grant of source.grants) {
+      const row = people.get(grant.user) || { user: grant.user, inherited: [] }
+      row.editor ||= grant.canUpdate
+      if (source === item) row.direct = grant
+      else
+        row.inherited.push(
+          source.name + ' (' + (grant.canUpdate ? 'Editor' : 'Viewer') + ')',
+        )
+      people.set(grant.user, row)
+    }
+  }
+  return [...people.values()]
+}
+function accessWindow(id, message = '') {
+  const item = resource(id)
+  const rows = accessRows(item)
+  const list = rows
+    .map((row, i) => {
+      const sources = row.inherited.map((name) => 'Via ' + esc(name))
+      if (row.direct)
+        sources.unshift(
+          'Direct access (' +
+            (row.direct.canUpdate ? 'Editor' : 'Viewer') +
+            ')',
+        )
+      const source = sources.join('<br>')
+      const role = row.editor ? 'Editor' : 'Viewer'
+      const key = id + ':' + i
+      return `<div class="person"><div><strong>${esc(row.user)}</strong><small>${source}</small></div>
+      <span>${role}</span>${row.direct ? btn('editgrant', 'Edit access', 'settings', 'square ghost', key) : ''}</div>`
+    })
+    .join('')
+  dialog(
+    'Share ' + item.name,
+    `<div class="accessSummary">${item.versions ? 'Editors can upload new versions.' : 'Applies to current and future files in all subfolders. Editors can upload new versions.'}</div>
+    ${field('name', 'Username or email')}<label>Access<select name="role"><option value="read">Viewer</option><option value="update">Editor</option></select></label>
+    <div><strong>People with access (${rows.length + 1})</strong><div class="person"><b>${esc(me.name)} (you)</b><span>Owner</span></div>${list}</div>
+    ${message ? '<small role="status">' + esc(message) + '</small>' : ''}`,
+    'share',
+    id,
+    'Grant or update access',
+  )
+}
 function menu(f) {
   const b = (a, l, k) => btn(a, l, k, 'ghost', f.id)
   dialog(
@@ -521,7 +580,7 @@ async function action(a, id, b) {
       return $('#desk').classList.toggle('collapsed')
     case 'nav':
     case 'open':
-      page = a === 'open' ? 'files' : id
+      page = a === 'open' ? page : id
       parent = a === 'open' ? id || null : null
       query = filter = $('#search').value = ''
       sort = page === 'recent' || page === 'trash' ? 'date' : 'name'
@@ -582,27 +641,29 @@ async function action(a, id, b) {
       return change(a, key, { version: Number(v) })
     }
     case 'share':
-      return dialog(
-        'Share ' + f.name,
-        f.grants
-          .map(
-            (g) =>
-              `<div class="line"><strong>${esc(g.user)}</strong>${g.canUpdate ? 'Editor' : 'Viewer'}${btn('remove', 'Remove', '', '', id + ':' + f.grants.indexOf(g))}</div>`,
-          )
-          .join('') +
-          field('name', 'Username or email') +
-          '<label>Access<select name="role"><option value="read">Viewer</option><option value="update">Editor</option></select></label>',
-        'share',
-        id,
-        'Grant or update access',
-      )
-    case 'remove': {
+      return accessWindow(id)
+    case 'editgrant': {
       const [key, n] = id.split(':')
-      await api('files/' + key + '/access', {
-        name: files.find((x) => x.id === key).grants[n].user,
-        role: 'remove',
-      })
-      break
+      const row = accessRows(resource(key))[n]
+      dialog(
+        'Direct access for ' + row.user,
+        '<p>' +
+          esc(resource(key).name) +
+          '</p><input type="hidden" name="name" value="' +
+          esc(row.user) +
+          '"><label>Direct role<select name="role"><option value="read">Viewer</option><option value="update">Editor</option><option value="remove">Remove direct access</option></select></label>' +
+          (row.inherited.length
+            ? '<small>Folder permissions still apply. Change them on the parent folder.</small>'
+            : '') +
+          btn('share', 'Back to people', '', '', key),
+        'share',
+        key,
+        'Save changes',
+      )
+      modal.querySelector('select').value = row.direct.canUpdate
+        ? 'update'
+        : 'read'
+      return
     }
     case 'folder':
     case 'editfolder': {
@@ -691,10 +752,10 @@ async function run(fn) {
     error(e)
   } finally {
     busy = false
-    if(pendingSection && me && !modal.open){
-      const section=pendingSection
-      pendingSection=null
-      run(()=>action('nav',section))
+    if (pendingSection && me && !modal.open) {
+      const section = pendingSection
+      pendingSection = null
+      run(() => action('nav', section))
     }
   }
 }
@@ -729,15 +790,28 @@ document.onsubmit = (e) => {
   run(async () => {
     if (data.confirm && data.confirm !== data.password)
       throw Error('Passwords do not match.')
-    if (!me && mode === 'register') return registerAccount(form,data)
+    if (!me && mode === 'register') return registerAccount(form, data)
     if (!me) return authenticate(mode, data)
     if (mode === 'profile') {
       await api('profile', data)
       modal.close()
       return start()
     }
-    if (mode === 'share') await api('files/' + id + '/access', data)
-    else if (mode === 'settings')
+    if (mode === 'share') {
+      const send = form.querySelector('.primary')
+      send.disabled = true
+      try {
+        await api('files/' + id + '/access', data)
+        await refresh()
+        accessWindow(
+          id,
+          data.role === 'remove' ? 'Direct access removed.' : 'Access updated.',
+        )
+      } finally {
+        send.disabled = false
+      }
+      return
+    } else if (mode === 'settings')
       await api(mode, { ...data, name: id, enabled: !me.twoFactorEnabled })
     else if (mode === 'folder')
       await api(mode, {
@@ -802,16 +876,19 @@ function upload(items, id) {
   run(async () => {
     dialog(
       'Uploading',
-      '<div class="transfer">'+icon('upload')+'<strong id="uploadName"></strong></div><progress id="progress" max="1" value="0" aria-label="Upload progress"></progress><p id="uploadStage" role="status"></p>',
+      '<div class="transfer">' +
+        icon('upload') +
+        '<strong id="uploadName"></strong></div><progress id="progress" max="1" value="0" aria-label="Upload progress"></progress><p id="uploadStage" role="status"></p>',
     )
     const errors = []
-    modal.oncancel=e=>e.preventDefault()
-    modal.querySelector('[data-act=close]').disabled=true
-    const stage=$('#uploadStage'), bar=$('#progress')
-    for (const [index,file] of items.entries()) {
-      bar.value=0
-      const step = `File ${index+1} of ${items.length}`
-      stage.textContent=step+' · Starting…'
+    modal.oncancel = (e) => e.preventDefault()
+    modal.querySelector('[data-act=close]').disabled = true
+    const stage = $('#uploadStage'),
+      bar = $('#progress')
+    for (const [index, file] of items.entries()) {
+      bar.value = 0
+      const step = `File ${index + 1} of ${items.length}`
+      stage.textContent = step + ' · Starting…'
       $('#uploadName').textContent = file.name
       const body = new FormData()
       body.append('file', file)
@@ -826,22 +903,22 @@ function upload(items, id) {
         xhr.setRequestHeader('X-CloudBox', '1')
         xhr.upload.onprogress = (e) => {
           if (!e.lengthComputable) return
-          bar.value=e.loaded/e.total
-          stage.textContent=step+' · '+Math.floor(bar.value*100)+'%'
+          bar.value = e.loaded / e.total
+          stage.textContent = step + ' · ' + Math.floor(bar.value * 100) + '%'
         }
-        xhr.timeout=180000
-        xhr.upload.onload=()=>{
-          bar.value=1
-          stage.textContent=step+' · Saving to your library…'
+        xhr.timeout = 180000
+        xhr.upload.onload = () => {
+          bar.value = 1
+          stage.textContent = step + ' · Saving to your library…'
         }
         xhr.onloadend = () => resolve(xhr.status === 200)
         xhr.send(body)
       })
       if (!ok) errors.push(file.name)
     }
-    modal.oncancel=null
-    if(!errors.length){
-      stage.textContent='Upload complete'
+    modal.oncancel = null
+    if (!errors.length) {
+      stage.textContent = 'Upload complete'
       modal.querySelector('.transfer').classList.add('done')
       await delay(600)
     }
