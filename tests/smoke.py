@@ -7,9 +7,12 @@ import ssl
 import urllib.error
 import urllib.request
 import uuid
+import re
+import time
+import urllib.parse
 
 root = pathlib.Path(os.getenv("DataDirectory", "CloudBox/App_Data"))
-base = "https://localhost:7443/api/"
+base = os.getenv("PublicUrl", "https://localhost:7443") + "/api/"
 tls = ssl.create_default_context(cafile=str(root / "cert.pem"))
 
 
@@ -39,14 +42,62 @@ def request(client, path, body=None, status=200, file=None):
         return json.loads(payload) if payload and "json" in response.headers.get("Content-Type","") else payload
 
 
+if __name__ == "__main__" and "--demo" in __import__("sys").argv:
+    pilot=session()
+    request(pilot, "login", {"name":"antoni","password":(root/"antoni.password").read_text().strip()})
+    title="CloudBox demo"
+    if any(f["name"]==title for f in request(pilot,"folders")):
+        raise SystemExit("Demo folder already exists.")
+    request(pilot,"folder",{"name":title,"action":"save"},204)
+    folder=next(f["id"] for f in request(pilot,"folders") if f["name"]==title)
+    def brief(n):
+        return ("Project brief.pdf", pathlib.Path(f"docs/demo/brief-v{n}.pdf").read_bytes())
+    doc=request(pilot,"files?folder="+folder,file=brief(1))["id"]
+    request(pilot,f"files/{doc}/versions",file=brief(2))
+    request(pilot,f"files/{doc}/access",{"name":"fabian","role":"read"},204)
+    request(pilot,"change",{"id":doc,"action":"star"},204)
+    print("CloudBox demo created for antoni and shared with fabian.")
+    raise SystemExit
+
 new_user = session()
 credentials = {"name": "test-" + uuid.uuid4().hex, "password": uuid.uuid4().hex + "Az1!"}
+email = credentials["name"] + "@example.test"
+credentials["email"] = email
+
+def inbox(subject):
+    url = "http://127.0.0.1:8025/api/v1/"
+    for _ in range(20):
+        rows = json.load(urllib.request.urlopen(url + "messages"))["messages"]
+        for row in rows:
+            if row["To"][0]["Address"] == email and subject in row["Subject"]:
+                return json.load(urllib.request.urlopen(url+"message/"+row["ID"]))["Text"].strip()
+        time.sleep(0.1)
+    raise AssertionError(subject)
+
+def link(subject):
+    return dict(urllib.parse.parse_qsl(inbox(subject).split("?")[-1]))
+
 request(new_user, "register", {**credentials, "password": "short"}, status=400)
 request(new_user, "register", credentials, status=204)
+request(new_user, "me", status=401)
+request(new_user, "login", credentials, 401)
+request(new_user, "verify", link("Verify"), 204)
+request(new_user, "login", {**credentials,"name":email})
 assert request(new_user, "me")["name"] == credentials["name"]
+request(new_user, "admin", status=403)
+request(new_user, "profile", {"name":"Test account"},204)
+assert request(new_user, "me")["display"]=="Test account"
+request(new_user, "settings", {**credentials,"name":"2fa","enabled":True}, 204)
 request(new_user, "logout", {}, 204)
 request(new_user, "register", credentials, status=400)
-request(new_user, "login", credentials)
+assert request(new_user, "login", credentials)["challenge"]
+request(new_user, "me", status=401)
+request(new_user, "code", {"token":re.search(r"\d{6}", inbox("Sign-in code")).group()})
+request(new_user, "logout", {}, 204)
+request(new_user, "mail", {"name":email,"enabled":True},204)
+request(new_user, "reset", {**link("Reset"), "password":"Az1!"+uuid.uuid4().hex},204)
+request(new_user, "login", credentials,401)
+print("PASS: registration, verification, email login, 2FA, password reset")
 
 owner, reader = session(), session()
 request(reader, "files", status=401)
@@ -79,3 +130,38 @@ assert all(e["utc"].endswith("Z") for e in events)
 request(reader,"logout",{},204)
 request(reader,"files",status=401)
 print("PASS: HTTPS login, upload, validation, isolation, sharing, denial, historical bytes, metadata, delegated update, revocation, audit and logout")
+folder = uuid.uuid4().hex
+request(owner,"folder",{"action":"save","name":folder},204)
+fid = next(x["id"] for x in request(owner,"folders") if x["name"]==folder)
+request(owner,"folder",{"action":"save","name":folder,"id":fid,"parent":fid},400)
+for change in [dict(action="move",parent=fid),dict(action="star"),dict(action="version",version=1),dict(action="trash")]:
+    request(owner,"change",dict(change,id=doc),204)
+request(owner,path+"/versions/1",status=404)
+request(owner,"change",dict(action="restore",id=doc),204)
+assert request(owner,path+"/versions/4")==first
+request(owner,"change",dict(action="trash",id=doc),204)
+request(owner,"change",dict(action="purge",id=doc),204)
+request(owner,"folder",dict(action="delete",id=fid),204)
+print("PASS: folders, favorites, version restore, trash and purge")
+admin=session()
+request(admin, "login", {"name":"admin","password":(root/"admin.password").read_text().strip()})
+users=request(admin,"admin")["users"]
+test_id=next(u["id"] for u in users if u["userName"]==credentials["name"])
+for flag in (True,False):
+    request(admin,"admin",{"id":test_id,"enabled":flag},204)
+    test_user=next(u for u in request(admin,"admin")["users"] if u["id"]==test_id)
+    assert bool(test_user["lockoutEnd"])==flag
+print("PASS: administrator access, block and unblock")
+
+# Only attach an address on a throwaway instance. Normal pilot accounts stay unchanged.
+if os.getenv("CLOUDBOX_TEST_PILOT_EMAIL") == "1":
+    email = "pilot-" + uuid.uuid4().hex + "@example.test"
+    password = (root / "antoni.password").read_text().strip()
+    request(owner, "settings", {"name":"email","email":email,"password":password}, 204)
+    assert not request(owner,"me")["emailConfirmed"]
+    token = link("Verify")
+    assert token["email"] == email
+    request(owner, "verify", token, 204)
+    request(owner, "login", {"name":email,"password":password})
+    assert request(owner,"me")["emailConfirmed"]
+    print("PASS: optional email verification on existing pilot account")
