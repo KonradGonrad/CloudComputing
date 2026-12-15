@@ -816,3 +816,19 @@ iframe {
     display: none;
   }
 }
+.entry form[aria-busy=true]{visibility:hidden}
+.sending{position:absolute;inset:0;display:grid;place-items:center;align-content:center;gap:8px;text-align:center;padding:24px}
+.sending strong{font-size:20px;letter-spacing:-.035em}
+.delivery{height:80px;display:grid;place-items:center}
+.spinner{width:32px;height:32px;border:2px solid var(--edge);border-top-color:var(--fg);border-radius:50%;animation:turn .8s linear infinite}
+.delivery svg,.sent .spinner{display:none}
+.sent .delivery svg{display:block;width:120px;height:62px;stroke-width:2}
+.sent .letter{animation:deliver 1.2s ease-in-out both}
+@keyframes turn{to{transform:rotate(360deg)}}
+@keyframes deliver{0%{transform:translate(-5px,8px)}40%{transform:translate(24px,-8px)}85%,100%{transform:translate(68px,21px) scale(.5,.2);opacity:0}}
+.transfer{display:flex;align-items:center;gap:12px;overflow-wrap:anywhere;padding-block:12px}
+.transfer svg{width:24px;height:24px;animation:lift .9s ease-in-out alternate infinite}
+.transfer.done svg{animation:none}
+@keyframes lift{to{transform:translateY(-5px)}}
+button:disabled{opacity:.55;cursor:wait}
+@media(prefers-reduced-motion:reduce){.spinner,.transfer svg,.sent .letter{animation:none}}

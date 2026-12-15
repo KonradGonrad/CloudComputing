@@ -158,13 +158,50 @@ function gate() {
  ${submit({ login: 'Sign in', register: 'Create account', code: 'Sign in', verify: 'Verify email', reset: 'Save password' }[mode] || 'Send link')}
  <footer>${!emailEnabled ? 'Demo workspace · Sign in with a provided account.' : login ? 'New to CloudBox? ' + authLink('register', 'Create account') + '<br>' + authLink('resend', 'Resend verification email') : authLink('login', 'Back to sign in')}</footer></form></div></section>`
 }
+let registering = false
 window.onhashchange = () => {
+  if (registering) {
+    history.replaceState(null, '', '#register')
+    return
+  }
   if (!me) gate()
 }
 function enter(mode, msg) {
   history.replaceState(null, '', '#' + mode)
   gate()
   if (msg) toast(msg)
+}
+const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
+async function registerAccount(form,data) {
+  if (registering) return
+  registering = true
+  const send = form.querySelector('.primary')
+  send.disabled = true
+  form.inert = true
+  form.setAttribute('aria-busy','true')
+  form.querySelector('.error').textContent=''
+  const status = document.createElement('div')
+  status.className = 'sending'
+  status.setAttribute('role','status')
+  status.innerHTML = `<div class="delivery" aria-hidden="true"><i class="spinner"></i>
+    <svg viewBox="0 0 120 62"><g class="letter"><rect x="7" y="12" width="32" height="22" rx="3"/><path d="m8 14 15 11 15-11"/></g>
+    <path d="M66 43V26a13 13 0 0 1 13-13h20a13 13 0 0 1 13 13v17H66Zm13-30a13 13 0 0 1 13 13v17M72 27h14M89 43v14m6-14v14"/></svg></div>
+    <strong>Sending verification email…</strong><small>Waiting for confirmation</small>`
+  form.after(status)
+  try {
+    await api('register', data)
+    status.classList.add('sent')
+    status.querySelector('strong').textContent='Verification email sent'
+    status.querySelector('small').textContent='Check your inbox, then sign in.'
+    await delay(1900)
+    enter('login','Check your inbox to verify your email.')
+  } finally {
+    registering = false
+    status.remove()
+    form.inert=false
+    form.removeAttribute('aria-busy')
+    send.disabled=false
+  }
 }
 async function authenticate(mode, data) {
   const params = new URLSearchParams(location.hash.split('?')[1])
@@ -644,6 +681,7 @@ async function action(a, id, b) {
   toast('Changes saved')
 }
 modal.onclose = () => modal.classList.remove('wide')
+let pendingSection
 async function run(fn) {
   if (busy) return
   busy = true
@@ -653,6 +691,11 @@ async function run(fn) {
     error(e)
   } finally {
     busy = false
+    if(pendingSection && me && !modal.open){
+      const section=pendingSection
+      pendingSection=null
+      run(()=>action('nav',section))
+    }
   }
 }
 document.onclick = (e) => {
@@ -663,13 +706,17 @@ document.onclick = (e) => {
     return
   }
   const b = e.target.closest('[data-act]')
+  if (b && b.dataset.act === 'nav' && busy) {
+    pendingSection = b.dataset.id
+    return
+  }
   if (b) run(() => action(b.dataset.act, b.dataset.id, b))
   else if (innerWidth <= 760 && e.target.closest('.workspace'))
     $('#desk').classList.remove('collapsed')
 }
 document.oncontextmenu = (e) => {
   const row = e.target.closest('[data-file]')
-  if (row) {
+  if (row && !busy) {
     e.preventDefault()
     menu(files.find((f) => f.id === row.dataset.file))
   }
@@ -682,6 +729,7 @@ document.onsubmit = (e) => {
   run(async () => {
     if (data.confirm && data.confirm !== data.password)
       throw Error('Passwords do not match.')
+    if (!me && mode === 'register') return registerAccount(form,data)
     if (!me) return authenticate(mode, data)
     if (mode === 'profile') {
       await api('profile', data)
@@ -754,10 +802,16 @@ function upload(items, id) {
   run(async () => {
     dialog(
       'Uploading',
-      '<p id="uploadName"></p><progress id="progress" max="1"></progress>',
+      '<div class="transfer">'+icon('upload')+'<strong id="uploadName"></strong></div><progress id="progress" max="1" value="0" aria-label="Upload progress"></progress><p id="uploadStage" role="status"></p>',
     )
     const errors = []
-    for (const file of items) {
+    modal.oncancel=e=>e.preventDefault()
+    modal.querySelector('[data-act=close]').disabled=true
+    const stage=$('#uploadStage'), bar=$('#progress')
+    for (const [index,file] of items.entries()) {
+      bar.value=0
+      const step = `File ${index+1} of ${items.length}`
+      stage.textContent=step+' · Starting…'
       $('#uploadName').textContent = file.name
       const body = new FormData()
       body.append('file', file)
@@ -771,12 +825,25 @@ function upload(items, id) {
         xhr.open('POST', '/api/files' + suffix)
         xhr.setRequestHeader('X-CloudBox', '1')
         xhr.upload.onprogress = (e) => {
-          if ($('#progress')) $('#progress').value = e.loaded / e.total
+          if (!e.lengthComputable) return
+          bar.value=e.loaded/e.total
+          stage.textContent=step+' · '+Math.floor(bar.value*100)+'%'
+        }
+        xhr.timeout=180000
+        xhr.upload.onload=()=>{
+          bar.value=1
+          stage.textContent=step+' · Saving to your library…'
         }
         xhr.onloadend = () => resolve(xhr.status === 200)
         xhr.send(body)
       })
       if (!ok) errors.push(file.name)
+    }
+    modal.oncancel=null
+    if(!errors.length){
+      stage.textContent='Upload complete'
+      modal.querySelector('.transfer').classList.add('done')
+      await delay(600)
     }
     modal.close()
     await refresh()
