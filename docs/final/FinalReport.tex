@@ -1,0 +1,223 @@
+\def\kind{Final report}
+\input{common}
+\h{Abstract}
+CloudBox is a browser application for exchanging documents and photos between named accounts. The project began with a laboratory requirement for cloud storage over HTTPS and a database record of file activity. The central design question was how to let another person contribute to a document without surrendering the owner's control over previous versions.
+
+The application runs on one Linux instance of Azure App Service. ASP.NET Core Identity manages user accounts, and Azure Communication Services handles email. SQLite stores ownership, grants and revisions. The application stores each uploaded version under a private identifier. The browser presents the same version history on desktop and mobile layouts.
+
+We tested a document through several changes of permission. A Viewer could retrieve earlier bytes, an Editor could submit another revision, and a user who lost the last applicable grant could no longer download the file. A separate browser test delayed registration and confirmed that a repeat submission produced only one request. The project demonstrates a small working deployment. Further work includes recovery testing and evaluation under concurrent load.
+
+\sub{List of tables}
+1. Related services (p. 4)\par
+2. Azure services (p. 5)\par
+3. Acceptance criteria (p. 6)\par
+4. File permissions (p. 8)\par
+5. Test results (p. 13)\par
+6. Team responsibilities (p. 16)
+\sub{List of figures}
+1. Application architecture (p. 7)\par
+2. Sign-in screen (p. 10)\par
+3. File library (p. 11)\par
+4. Direct and inherited permissions (p. 12)
+\sub{Abbreviations}
+API = application programming interface. HTTPS = Hypertext Transfer Protocol Secure. UTC = Coordinated Universal Time. EF = Entity Framework. 2FA = two-factor authentication.
+
+\h{1. Introduction}
+A project team can exchange a report by sending copies to each other. That works until two people change different copies, somebody needs an earlier draft or a reviewer leaves the group. A file name such as \emph{final-v2.pdf} says little about who may replace it. A message attachment also remains in the recipient's possession after the author changes their mind.
+
+CloudBox addresses this problem by giving one account ownership of a document and keeping its revisions together. A reviewer signs in to read a version. A contributor with Editor access can submit new content. The owner chooses which people may do either and can inspect the reason for each person's access. Someone who has already saved a copy still has those bytes. Revocation affects future requests to CloudBox.
+
+\sub{A concrete exchange}
+Consider two students preparing a project brief. Antoni uploads a PDF to a folder, then grants Fabian permission to read it. Fabian can download the draft but cannot replace it. Once Antoni promotes him to Editor, Fabian can upload a correction. The system assigns a second version number and keeps the first file available. Restoring the first draft later produces a third entry, preserving the correction as part of the record.
+
+The same example reveals a less obvious problem. If Fabian has direct Viewer access to the brief and Editor access to its folder, removing the direct permission has little practical effect. The sharing window therefore reports the strongest role and identifies the folder that supplies it. The team can explain a decision by looking at the same relationships the server uses.
+
+\sub{Scope and outcome}
+The laboratory brief requires HTTPS transfer, cloud storage, authenticated access, version metadata and a LogBook. CloudBox implements these functions through a web application with a relational activity log. The interface works with documents and photographs and offers a mobile layout without requiring an installed client.
+
+We assessed the result through repeatable account and file operations. In particular, we compared downloaded bytes with earlier uploads and repeated requests after changing permissions. These checks cover a small teaching deployment. They do not measure throughput under concurrent load, confirm delivery to every email provider or establish a disaster recovery guarantee.
+
+\h{1.1 Related work}
+\sub{Research method}
+We used the course brief to identify mandatory operations and the assessment criteria to distinguish read access from updates. We then reviewed provider documentation for two common tasks. How does an owner grant access to a folder? How does someone recover an earlier draft? The comparison concerns documented workflows. We did not benchmark competing services or survey their users.
+
+\sub{Existing services}
+\begin{tabularx}{\linewidth}{@{}p{28mm}XX@{}}
+\toprule\textbf{Product}&\textbf{Useful precedent}&\textbf{Trade-off for this project}\\\midrule
+Google Drive & Named recipients can receive Viewer, Commenter or Editor roles on shared content (Google, n.d.). & A separate commenting role would require a comment model. The brief focuses on reading and uploading revisions. \\
+Dropbox & Version history makes earlier work recoverable within the applicable retention period (Dropbox, n.d.). & Recovery depends on the available history. CloudBox must tell users when a file leaves Trash and what still counts toward quota. \\\bottomrule
+\end{tabularx}
+
+
+\note{Table 1. Sharing and revision history in existing services.}
+\sub{Design consequences}
+CloudBox uses two recipient roles. An owner may grant a role to a whole folder, then add a separate grant on a specific document. Keeping an explicit source for each permission makes it possible to explain why an account still has access after a change.
+
+The history view makes both the version number and the available recovery action visible. Restoring a draft adds another entry. This avoids overwriting the evidence an evaluator needs to compare the original content with a corrected version. The application does not implement live co-authoring, threaded comments or anonymous links.
+
+\h{2. Cloud provider and service choices}
+The team selected Microsoft Azure for the hosted application. The university subscription allowed a limited set of regions. The free instance quota was zero in Poland Central and Germany West Central. Sweden Central accepted the Linux F1 plan. Keeping the same public hostname during updates lets existing verification links point to the deployed service.
+
+\sub{What Azure provides}
+\begin{tabularx}{\linewidth}{@{}p{46mm}X@{}}
+\toprule\textbf{Service}&\textbf{Responsibility in CloudBox}\\\midrule
+App Service & Runs the .NET 10 application on Linux, terminates HTTPS and serves the same website and API. \\
+Persistent home directory & Holds a SQLite database and private revision files under \texttt{/home/cloudbox}, outside the application package. \\
+Communication Services Email & Submits account confirmation links, recovery links and optional sign-in codes through a verified sender domain. \\
+Managed identity & Lets the application request credentials for the email service without storing an email API key in source control. \\\bottomrule
+\end{tabularx}
+\note{Table 2. Services in the deployed configuration. Sources include the deployment settings and Microsoft (n.d.-b, n.d.-c).}
+
+\sub{Operating limits}
+The F1 plan keeps the demonstration on shared computing resources. A cold start can delay the first request. The application stores files and metadata on one instance and sets a 150 MB logical quota per account. The 20 MB ceiling applies to each uploaded file. A user quota cannot guarantee space on the shared volume. The operator must also monitor the plan's storage and compute limits (Microsoft, n.d.-d).
+
+The repository contains another deployment path for Azure SQL Database and versioned Blob Storage. That option would separate persistent data from the web host. The test results here describe the single-instance deployment. Moving to the alternative would require a data migration and another acceptance run.
+
+\h{3. Technical requirements}
+\sub{Objectives and sources}
+The laboratory brief establishes the functional boundary. The course schedule identifies review milestones. The repository and acceptance tests define the exact file formats, permission rules and observable responses. The deployment targets a small group using a current browser.
+
+\sub{Tools and skills}
+C\# and ASP.NET Core 10 provide a single host for the client and API. Identity manages passwords and tokens. EF Core maps relational records to SQLite. JavaScript uses browser APIs for upload progress and time formatting. Maintaining the application requires knowledge of HTTP, transactions, asynchronous interfaces, test isolation and Azure resource configuration.
+
+\sub{Risks}
+A slow connection can encourage repeated submissions. A revoked user may try an old link. A storage write can succeed before metadata fails. The registration lock, server authorization and conflict response address different parts of these risks. An orphaned storage object still requires reconciliation. Finite disk capacity also limits the number of users.
+
+\sub{Measures of success}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule\textbf{ID}&\textbf{Observable criterion}\\\midrule
+R1 & HTTPS serves the client. A signed-out request cannot list files. \\
+R2 & Only a verified new account can sign in. A second factor requires a valid code when enabled. \\
+R3 & A Viewer can download, an Editor can append and an owner can revoke access. \\
+R4 & A historical download matches the original bytes after an update. \\
+R5 & A denied operation has a result, actor and UTC time in the database. \\
+R6 & Two submissions during one pending registration issue one HTTP request. \\\bottomrule
+\end{tabularx}
+\note{Table 3. Functional acceptance measures. Section 6.3 reports the evidence.}
+
+\h{3.1 Architecture and application logic}
+\sub{A request through the system}
+The browser sends credentials or a file over HTTPS. ASP.NET Core authenticates the session and dispatches the request to an endpoint. Entity Framework Core reads ownership and grants. Only an authorized request reaches the private file store. The browser never receives an operating-system path.
+\architecture
+\note{Figure 1. The deployed application separates metadata, file bytes and mail delivery. Both storage branches use the persistent home directory.}
+
+\sub{A document and its revisions}
+A document has an owner, a visible file name and an optional folder. Each revision has a number, a storage identifier, an exact byte count and a UTC creation time. A unique index prevents two revisions of the same document from claiming one number. The client formats dates in the device time zone. The original timestamp travels with the record.
+
+\sub{File processing}
+The upload endpoint accepts PDF, DOCX, JPEG and PNG files. It checks the extension, nonzero length and quota before storing the stream. An update must keep the original extension. Editors consume the owner's allowance. A restore creates a new revision that refers to an existing storage identifier. The history counts logical bytes even when two revisions refer to the same stored content.
+
+\h{4. Security and access decisions}
+\sub{Identity}
+New accounts require an email confirmation. ASP.NET Core Identity manages the password hash and issues account tokens (Microsoft, n.d.-a). The application uses an HTTP-only secure session cookie with a strict same-site policy. The login flow counts failed attempts and enables lockout after five failures. The optional second step asks the user to enter a code from their verified mailbox.
+
+\sub{Who can do what?}
+\begin{tabularx}{\linewidth}{@{}Xccc@{}}
+\toprule\textbf{Action}&\textbf{Viewer}&\textbf{Editor}&\textbf{Owner}\\\midrule
+Read and download revisions & Yes & Yes & Yes \\
+Upload a replacement version & No & Yes & Yes \\
+Restore an old revision as current & No & No & Yes \\
+Move, rename or delete the file & No & No & Yes \\
+Grant or revoke access & No & No & Yes \\\bottomrule
+\end{tabularx}
+\note{Table 4. File permissions. A folder Editor can update existing files but cannot create new documents in another user's folder.}
+
+The server combines direct and inherited grants on every request. Any active Editor grant permits an update. A Viewer grant never cancels an Editor grant. A file in the trash is unavailable for download. A user who knows an old revision URL must still pass the current access check.
+
+\sub{Audit evidence and remaining risks}
+The LogBook records the account, UTC time, action and result, with document and revision identifiers when relevant. An administrator can inspect system activity or block an account. The role itself does not grant document access. On the client, the activity view shows up to 100 recent events.
+
+Extension checks do not prove that the bytes are harmless. The system does not currently scan uploads for malware. For a wider rollout the team would add content inspection and a retention policy for the audit records.
+
+\h{5. Cloud integration and service security}
+\sub{Release and persistent data}
+The release script builds the .NET application in a temporary directory, checks the output for private files and runs Gitleaks. The Linux package contains the application assemblies, configuration metadata, web assets and SQLite runtime. The host mounts the release package separately from user data. The startup routine extends the existing SQLite schema in a transaction.
+
+An HTTP response from the host alone cannot identify the release. During deployment the previous application continued to answer while the new package started. The team compared the served JavaScript with the build and queried \texttt{/api/features} alongside \texttt{/health}. A successful sign-in provided a further check that the database survived the restart.
+
+\sub{What an email confirmation means}
+The service uses an Azure-managed domain and the web application's managed identity. An application role scoped to the communication resource supplies the required permissions. In the local environment, Mailpit captures the same messages without sending them to an external inbox.
+
+The server waits for Azure's send operation to report success before returning a successful registration response (Microsoft, n.d.-c). The interface then displays a short envelope animation. This confirms completion of the send request. The recipient may still encounter filtering, delays or a delivery failure. The user must open the link and confirm the address before signing in.
+
+\sub{Usage controls}
+The application records email reservations before contacting Azure. It permits up to 1,000 attempts per UTC month by default, 60 in a rolling hour and five per username in ten minutes. Failed sends can consume an allowance. These controls limit application traffic and do not cap charges across the subscription. The platform may impose stricter limits.
+
+\h{6. User guide}
+\sub{Create and verify an account}
+Open \site. Choose \textbf{Create account}. Enter a username without an @ sign, a working email address and a password that satisfies the displayed rules. Repeat the password and submit once.
+\fig{.84}{login}{Figure 2. The sign-in screen also offers account creation, link recovery and password reset.}
+A spinner appears while the server processes registration. Wait for \emph{Verification email sent}. After the return to sign-in, open the email and select \textbf{Verify email}. If a message is missing, check the spam folder and use \textbf{Resend verification email}. If registration shows an error, correct the highlighted problem and try again.
+
+\sub{Use an existing account}
+Sign in with a username or verified address. Existing pilot users can attach an address through \textbf{Settings} and \textbf{Verify email}. Confirm the new address before enabling email two-factor authentication. To recover access, select \textbf{Forgot password?} and follow the link sent to the verified address.
+
+\h{6.1 Upload and retrieve files}
+In \textbf{My files}, use \textbf{New folder} to create a location. Open it and select \textbf{Upload}, or drop files into the workspace. Each item has its own progress indicator. When the browser finishes sending bytes, wait for the service to save the item. The list refreshes when the batch finishes.
+\fig{1}{library}{Figure 3. The demonstration folder contains two PDF documents and an image. The library shows the latest size and modification time.}
+\sub{Find a document}
+Use Ctrl+K or Command+K to focus the search field. Search by name, or switch between Documents and Images. Select the star to add a shortcut to Favorites. Hover over a relative timestamp or tap it to see the local date and time.
+
+\sub{Recover earlier work}
+Open the file menu and choose \textbf{Version history}. Select a version to download it. An owner can choose \textbf{Restore} to make an earlier version current. For a deleted file, open Trash and select Restore. CloudBox checks for items older than 30 days at startup and every six hours while running. Permanent deletion cannot be undone through the interface.
+
+\h{6.2 Share a file or folder}
+Choose \textbf{Share} from a file's menu or select the sharing icon next to a folder. Enter an existing username or email address, select Viewer or Editor and choose \textbf{Grant or update access}. The dialog remains open to show the updated list.
+\begin{center}
+\includegraphics[width=.46\linewidth]{figures/folder.png}\hfill
+\includegraphics[width=.46\linewidth]{figures/permissions.png}
+\end{center}
+\note{Figure 4. The folder owner grants Fabian Editor access on the left. The file window on the right identifies the folder supplying that role.}
+
+\sub{Check effective permissions}
+The owner appears first. Each recipient has one effective role. A folder grant also covers files added later and files in nested folders. To change a direct grant, select the adjustment icon beside the recipient. Choose a new role or select \textbf{Remove direct access} and save.
+
+\sub{Revoke access completely}
+If a recipient still appears, read the folder name under their account. Open that folder's sharing dialog and remove the relevant grant. Check for other direct or inherited grants before assuming access has ended. The recipient can reopen \textbf{Shared with me} to see the current list. Removing access does not erase previously downloaded copies.
+
+\h{6.3 Results and evaluation}
+\sub{Overall outcome}
+The application supports a complete file exchange under one HTTPS hostname. The live configuration uses App Service storage and SQLite. The repository also contains adapters for Azure SQL and Blob Storage. We evaluated the deployed configuration and an isolated local instance rather than combining their results as if both used the same infrastructure.
+
+\sub{Evidence against the acceptance measures}
+\begin{tabularx}{\linewidth}{@{}lp{30mm}X@{}}
+\toprule\textbf{ID}&\textbf{Where}&\textbf{Observed result}\\\midrule
+R1 & Azure & The health endpoint responded. Anonymous listing returned 401. All three pilot accounts signed in. \\
+R2 & Local Mailpit & A new account could not sign in before verification. Email login, reset and the second-factor challenge passed. \\
+R3 & Both & Direct sharing and revocation worked on Azure. Local tests also verified nested updates, moves and fallback to a direct Viewer grant. \\
+R4 & Local API & Earlier downloads retained the uploaded bytes. Version 4 reproduced version 1 after two replacements and a restore. \\
+R5 & Local API & The owner's LogBook contained a denied operation on the test document. UTC values ended in Z. \\
+R6 & Chromium & A held response kept submission disabled. A second attempt created no extra request. Success led to sign-in. A simulated HTTP 503 kept the data and enabled retry. \\\bottomrule
+\end{tabularx}
+\note{Table 5. Observations from the December 2026 checks. The local suite is in tests/smoke.py and tests/signup.cjs.}
+
+The public folder test created a temporary folder, granted access, checked visibility from a second account and revoked it. The same test removed its temporary objects. These observations cover the tested workflows. No customer satisfaction score, availability percentage or external email delivery rate was measured.
+
+\h{7. Conclusions}
+The most useful result of this project is a file exchange that the team can explain and test from both sides. A contributor can see the revision they just created. The owner can inspect the same history, compare sizes and retrieve an older copy. A reviewer who loses access cannot recover the file simply by reusing a saved URL. These behaviours tie the user interface to a concrete decision on the server.
+
+\sub{What the tests established}
+The acceptance run compared the original PDF bytes with a download after multiple updates. A Viewer could read the document and received a denial on an attempted replacement. An Editor could submit a replacement. Restoring an older revision created a new current entry while preserving the previous sequence.
+
+Folder sharing added a more demanding case. We granted access through a parent, moved a document out of the parent and repeated the download. The inherited permission disappeared. In a separate check, a direct Viewer grant survived removal of an inherited Editor grant. The recipient could continue reading but could no longer update the file. The owner needs to see each source to understand this result.
+
+\sub{What we learned from delays}
+The original registration form ignored additional submissions during a request yet still looked ready for another click. A browser test held the response open. It exposed the difference between preventing duplicate work and telling the user that work has begun. The corrected form shows a pending state immediately and confirms the send only after success. A similar distinction separates file transfer from saving on the server.
+
+\sub{Limits and next steps}
+The project meets the core teaching scenario on one Azure instance. Browser and API checks cover selected workflows, and Mailpit provides repeatable account tests. The evidence does not establish internet inbox delivery, sustained concurrency or recovery after a storage failure. Before admitting more users, the team should restore a backup into an isolated environment, verify each revision against its metadata and monitor storage over time. That exercise would provide stronger evidence of recoverability than a successful deployment alone.
+
+\h{8. References}
+\refs
+\h{9. Team responsibilities}
+\roles
+\note{Table 6. Areas of responsibility within the project team.}
+\sub{Coordination}
+The team used a pair of sample PDFs to check the interface and the API against the same revisions. The owner and recipient sessions made changes in permissions visible to both sides. The test suite records the expected outcome for each operation.
+
+\sub{Milestones and dependencies}
+The laboratory plan places requirements before design, an introductory presentation at lab 5 and a working demonstration at lab 8. Lab 12 is the next presentation checkpoint. Lab 14 is the scheduled implementation deadline and lab 15 closes the project. These are course milestones rather than assertions about attendance.
+
+The hosted version depended on subscription permissions and regional capacity. Poland Central and Germany West Central did not offer an available F1 instance under this subscription. Sweden Central did. The email integration then required a verified domain and permission for the application identity. Separate local tests allowed account development to continue without sending messages externally.
+
+\end{document}

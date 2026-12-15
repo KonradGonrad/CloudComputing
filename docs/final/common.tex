@@ -1,0 +1,81 @@
+\documentclass[12pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,graphicx,tabularx,booktabs,xcolor,parskip,fancyhdr,microtype,hyperref}
+\usepackage[top=25mm,bottom=25mm,left=24mm,right=24mm,headheight=16pt]{geometry}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+\definecolor{ink}{HTML}{142837}
+\definecolor{accent}{HTML}{126767}
+\hypersetup{colorlinks=true,urlcolor=accent,linkcolor=accent,pdftitle={CloudBox - \kind}}
+\pagestyle{fancy}\fancyhf{}\fancyhead[L]{\sffamily\small\bfseries CloudBox}\fancyhead[R]{\sffamily\small\kind}
+\fancyfoot[L]{\sffamily\small Cloud Computing Systems}\fancyfoot[R]{\sffamily\thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+\renewcommand{\arraystretch}{1.35}
+\newcommand{\h}[1]{\clearpage{\sffamily\LARGE\bfseries\color{ink}#1\par}\medskip}
+\newcommand{\sub}[1]{\par\medskip{\sffamily\large\bfseries\color{accent}#1\par}\smallskip}
+\newcommand{\note}[1]{\par{\small\sffamily\color{ink}#1\par}\smallskip}
+\newcommand{\fig}[3]{\par\smallskip\begin{center}\includegraphics[width=#1\linewidth,height=.45\textheight,keepaspectratio]{figures/#2.png}\end{center}\note{#3}}
+\newcommand{\site}{\url{https://cloudbox53e7198a-web.azurewebsites.net}}
+\newcommand{\team}{Antoni Ciszewski, Mateusz Jurek, Konrad Kargul,\\Fabian Rudnicki and Antoni Usajewicz}
+\newcommand{\cover}{
+\thispagestyle{empty}
+{\sffamily\large Lodz University of Technology\par Cloud Computing Systems\par}
+\vspace*{18mm}
+{\sffamily\bfseries\fontsize{38}{44}\selectfont\color{ink}CloudBox\par}
+{\sffamily\huge \kind\par}
+\vspace{3mm}
+{\large Document and photo exchange on Microsoft Azure\par}
+\vspace{9mm}
+\includegraphics[width=60mm]{figures/art.png}
+\vfill
+{\sffamily\bfseries Project team\par}\team\par
+Supervisor \rule{75mm}{.35pt}\par
+15 December 2026\par}
+\newcommand{\roles}{
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule\textbf{Team member}&\textbf{Area of responsibility}\\\midrule
+Antoni Ciszewski & Acceptance criteria, report, test design and presentation review. \\
+Mateusz Jurek & Identity, role enforcement and the file exchange API. \\
+Konrad Kargul & Application hosting, HTTPS, Azure deployment and startup instructions. \\
+Fabian Rudnicki & Relational data model, revision storage and UML diagrams. \\
+Antoni Usajewicz & Laboratory requirements, file library and browser evidence. \\\bottomrule
+\end{tabularx}}
+\newcommand{\architecture}{
+\begin{center}
+\begin{tikzpicture}[font=\small\sffamily,box/.style={draw=ink,rounded corners=2pt,align=center,minimum height=12mm,text width=43mm},conn/.style={-{Stealth},draw=accent,thick}]
+\node[box] (browser) {Web browser\\HTML, CSS, JavaScript};
+\node[box,below=10mm of browser] (app) {Azure App Service\\ASP.NET Core 10};
+\node[box,below=13mm of app] (db) {SQLite\\Identity and metadata};
+\node[box,left=5mm of db] (disk) {Persistent files\\Revision bytes};
+\node[box,right=5mm of db] (mail) {Azure Communication\\Services Email};
+\draw[conn] (browser)--node[right]{HTTPS} (app);
+\draw[conn] (app)--node[right]{EF Core} (db);
+\draw[conn] (app.west)-|node[above,pos=.28]{IStorage} (disk.north);
+\draw[conn] (app.east)-|node[above,pos=.39]{Managed identity} (mail.north);
+\end{tikzpicture}
+\end{center}}
+\newcommand{\refs}{
+\sub{Online sources}
+All online sources accessed 15 December 2026. The titles below link to the cited pages.
+
+Dropbox (n.d.). \href{https://help.dropbox.com/delete-restore/recover-deleted-files-folders}{How to recover deleted files or folders}. Dropbox Help.
+
+Google (n.d.). \href{https://support.google.com/drive/answer/7166529?hl=en}{Share and manage access to files and folders in Google Drive}. Google Drive Help.
+
+Microsoft (n.d.-a). \href{https://learn.microsoft.com/en-us/aspnet/core/security/authentication/accconfirm}{Account confirmation and password recovery in ASP.NET Core}. Microsoft Learn.
+
+Microsoft (n.d.-b). \href{https://learn.microsoft.com/en-us/troubleshoot/azure/app-service/faqs-app-service-linux}{Frequently asked questions about Azure App Service on Linux}. Microsoft Learn.
+
+Microsoft (n.d.-c). \href{https://learn.microsoft.com/en-us/azure/communication-services/quickstarts/email/send-email}{Send an email using Azure Communication Services}. Microsoft Learn.
+
+Microsoft (n.d.-d). \href{https://learn.microsoft.com/en-us/azure/app-service/overview-manage-costs}{Plan and manage costs for Azure App Service}. Microsoft Learn.
+\sub{Project and course material}
+CloudBox team (2026). \href{https://github.com/KonradGonrad/CloudComputing}{CloudBox repository}. The submitted project includes the application, the deployment scripts and the test suite. Paths in this document refer to the submitted source tree.
+
+Cloud Computing Systems laboratory (2019/2020). \emph{Final Report}. Laboratory handout.
+
+Cloud Computing Systems laboratory (n.d.). \emph{Outline on the final report of the project} and \emph{Design a data exchange system}. Course outline and project brief.}
+\setlength{\emergencystretch}{2em}
+\raggedbottom
+\begin{document}
+\cover

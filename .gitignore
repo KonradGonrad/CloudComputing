@@ -15,3 +15,13 @@ App_Data/
 *.pubxml.user
 .azure/
 appsettings.Local.json
+/docs/final/*.aux
+/docs/final/*.log
+/docs/final/*.out
+/context/
+/sup/
+/presentation/
+**/Skrypt*.md
+/docs/demo/Lab8.md
+/presentations/*
+!/presentations/*.pptx

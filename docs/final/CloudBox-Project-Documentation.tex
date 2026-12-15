@@ -1,0 +1,226 @@
+\def\kind{Project documentation}
+\input{common}
+\h{Abstract}
+CloudBox is a browser application for exchanging documents and photos between named accounts. The project began with a laboratory requirement for cloud storage over HTTPS and a database record of file activity. The central design question was how to let another person contribute to a document without surrendering the owner's control over previous versions.
+
+The application runs on one Linux instance of Azure App Service. ASP.NET Core Identity manages user accounts, and Azure Communication Services handles email. SQLite stores ownership, grants and revisions. The application stores each uploaded version under a private identifier. The browser presents the same version history on desktop and mobile layouts.
+
+We tested a document through several changes of permission. A Viewer could retrieve earlier bytes, an Editor could submit another revision, and a user who lost the last applicable grant could no longer download the file. A separate browser test delayed registration and confirmed that a repeat submission produced only one request. The project demonstrates a small working deployment. Further work includes recovery testing and evaluation under concurrent load.
+
+\sub{Reading guide}
+\begin{tabularx}{\linewidth}{@{}lXr@{}}
+\toprule\textbf{Section}&\textbf{Subject}&\textbf{Page}\\\midrule
+1--2 & Problem and related work & 3--4 \\
+3--4 & Requirements, risks and team organization & 5--6 \\
+5 & Architecture, data, endpoints and permissions & 7--10 \\
+6--7 & Evidence, limits and conclusions & 11--12 \\
+8 & References & 13 \\
+A--C & Assignment, operating instructions and user guide & 14--16 \\\bottomrule
+\end{tabularx}
+\note{Tables 1--4 cover related work (4), acceptance measures (5), responsibilities (6) and test results (11). Figures 1--4 show architecture (7), version history (8), permissions (10) and the library (16).}
+\note{API = application programming interface. HTTPS = Hypertext Transfer Protocol Secure. UTC = Coordinated Universal Time. 2FA = two-factor authentication. EF = Entity Framework.}
+
+\h{1. Introduction}
+\sub{1.1 Problem statement}
+The course asks for a system that exchanges files between a device and the cloud. A usable exchange requires more than a successful upload. The recipient needs to know which draft is current, the author needs to control updates and both need a way to recover earlier work. An activity record must make these operations traceable.
+
+\sub{1.2 Motivation}
+A shared project brief is a familiar example. A classmate reviewing a PDF should be able to inspect previous drafts. A collaborator correcting an error needs permission to upload a replacement. A common file name makes the brief easier to find, but the system must preserve the identity of each draft independently of that name.
+
+\sub{1.3 Main challenge}
+A single document may have several access paths. If a folder grants Editor access while a file grants Viewer access, removing one path still leaves the other. The owner needs to know both the effective role and why it applies. A client that hides a button cannot settle this question, because a recipient may already know a download URL.
+
+\sub{1.4 Approach}
+The service resolves access from the authenticated account, the requested object and the current folder hierarchy. It associates each stored revision with a single document. Every download rechecks the document before reading the requested version. The browser reports grant sources and offers an edit control for direct grants.
+
+\sub{1.5 Outcome}
+The deployed application supports account management, private uploads, individual and folder sharing, version recovery and a database LogBook. We tested permission changes with independent sessions. Local email capture verifies account logic without depending on an external mailbox. Real delivery remains an operational check for the chosen email provider.
+
+\h{2. State of the art}
+\sub{2.1 Research method}
+We used the course brief to identify mandatory operations and the assessment criteria to distinguish read access from updates. We then reviewed provider documentation for two common tasks. How does an owner grant access to a folder? How does someone recover an earlier draft? The comparison concerns documented workflows. We did not benchmark competing services or survey their users.
+
+\sub{2.2 Related products}
+\begin{tabularx}{\linewidth}{@{}p{28mm}XX@{}}
+\toprule\textbf{Product}&\textbf{Useful precedent}&\textbf{Trade-off for this project}\\\midrule
+Google Drive & Named recipients can receive Viewer, Commenter or Editor roles on shared content (Google, n.d.). & A separate commenting role would require a comment model. The brief focuses on reading and uploading revisions. \\
+Dropbox & Version history makes earlier work recoverable within the applicable retention period (Dropbox, n.d.). & Recovery depends on the available history. CloudBox must tell users when a file leaves Trash and what still counts toward quota. \\\bottomrule
+\end{tabularx}
+\note{Table 1. Selected product behaviours and the resulting design choices.}
+
+\sub{2.3 Design consequences}
+CloudBox uses two recipient roles. An owner may grant a role to a whole folder, then add a separate grant on a specific document. Keeping an explicit source for each permission makes it possible to explain why an account still has access after a change.
+
+The history view makes both the version number and the available recovery action visible. Restoring a draft adds another entry. This avoids overwriting the evidence an evaluator needs to compare the original content with a corrected version. The application does not implement live co-authoring, threaded comments or anonymous links.
+
+\h{3. Specification and requirements}
+\sub{3.1 Objectives and 3.2 sources}
+The project brief in Annex A establishes the functional boundary. The course schedule identifies review milestones. The repository and acceptance tests define the exact file formats, permission rules and observable responses. The deployment targets a small group using a current browser.
+
+\sub{3.3 Tools and 3.4 skills}
+C\# and ASP.NET Core 10 provide a single host for the client and API. Identity manages passwords and tokens. EF Core maps relational records to SQLite. JavaScript uses browser APIs for upload progress and time formatting. Maintaining the application requires knowledge of HTTP, transactions, asynchronous interfaces, test isolation and Azure resource configuration.
+
+\sub{3.5 Risks}
+A slow connection can encourage repeated submissions. A revoked user may try an old link. A storage write can succeed before metadata fails. The registration lock, server authorization and conflict response address different parts of these risks. An orphaned storage object still requires reconciliation. Finite disk capacity also limits the number of users.
+
+\sub{3.6 Measures of success}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule\textbf{ID}&\textbf{Observable criterion}\\\midrule
+R1 & HTTPS serves the client. A signed-out request cannot list files. \\
+R2 & Only a verified new account can sign in. A second factor requires a valid code when enabled. \\
+R3 & A Viewer can download, an Editor can append and an owner can revoke access. \\
+R4 & A historical download matches the original bytes after an update. \\
+R5 & A denied operation has a result, actor and UTC time in the database. \\
+R6 & Two submissions during one pending registration issue one HTTP request. \\\bottomrule
+\end{tabularx}
+\note{Table 2. Functional acceptance measures. Section 6 reports the evidence.}
+
+\h{4. Management}
+\sub{4.1 Organization and 4.2 responsibilities}
+The five members divided the work by subsystem. Account and storage changes required joint review because every download depends on both.\par
+\roles
+\note{Table 3. Team responsibilities by technical or presentation area.}
+
+\sub{4.3 Cooperation}
+The team used a pair of sample PDFs to check the interface and the API against the same revisions. The owner and recipient sessions made changes in permissions visible to both sides. The test suite records the expected outcome for each operation.
+
+\sub{4.4 Milestones and dependencies}
+The laboratory plan places requirements before design, an introductory presentation at lab 5 and a working demonstration at lab 8. Lab 12 is the next presentation checkpoint. Lab 14 is the scheduled implementation deadline and lab 15 closes the project. These are course milestones rather than assertions about attendance.
+
+The hosted version depended on subscription permissions and regional capacity. Poland Central and Germany West Central did not offer an available F1 instance under this subscription. Sweden Central did. The email integration then required a verified domain and permission for the application identity. Separate local tests allowed account development to continue without sending messages externally.
+
+\h{5. Solution description}
+\sub{5.1 Deployment architecture}
+\architecture
+\note{Figure 1. Browser requests reach the application over HTTPS. The application mediates private storage and email access.}
+The public site runs on Azure App Service in Sweden Central. The Linux service hosts the compiled application and static files. SQLite and the revision directory live under \texttt{/home/cloudbox}. This follows the distinction between persistent storage and a container's writable layer (Microsoft, n.d.-b). The application uses one instance to avoid competing writers on a shared SQLite file.
+
+\sub{Boundaries}
+The browser sends a session cookie to the same host and includes a CloudBox header on POST requests. The server derives the actor from the authenticated session. It resolves a document before opening a storage object. A filename chosen by a user never supplies a storage path.
+
+Azure Communication Services delivers verification requests through a connected sender domain. The application obtains credentials through managed identity. A developer can run the same workflow against a local SMTP test inbox. This substitution isolates application behaviour from public network delays and spam filtering (Microsoft, n.d.-c).
+
+\h{5.2 Data model and revision lifecycle}
+\sub{Relational records}
+\textbf{Document} holds the stable identifier, account name of its owner, filename, optional folder and deletion timestamp. \textbf{Folder} stores its parent identifier, which is empty at the root. The owner cannot move a folder inside its own subtree.
+
+\textbf{Revision} references a document and combines a version number with a storage identifier, byte count and creation timestamp. The pair of document identifier and version number is unique. \textbf{Star} records a personal favourite. \textbf{Grant} pairs a target identifier with an account name. Its legacy column name, \texttt{DocumentId}, now also accommodates folder identifiers.
+
+\textbf{Audit} records an event independently of the current file state. It contains an actor, operation, result and UTC timestamp. A document identifier and version number are optional, since a login has neither.
+
+\fig{.62}{versions}{Figure 2. Both entries are downloadable. Restore makes an earlier revision current by appending another entry.}
+\sub{Logical and physical storage}
+A restore can reuse the previous storage identifier. The quota counts every revision, so the sum of logical bytes can exceed the size of the physical revision directory. Trashed files continue to count. The scheduled job checks for expired entries at startup and every six hours during operation. Manual purge removes metadata and then requests storage deletion.
+
+\h{5.3 Interfaces and error handling}
+\sub{Account requests}
+\texttt{POST /api/register} accepts a username, email and password. Identity creates the user and supplies a confirmation token. The code waits for the configured mail transport. A confirmed send returns HTTP 204. A handled send failure during new registration removes the newly created user so registration can be retried.
+
+\texttt{POST /api/verify} consumes the user identifier and token from the email link. A pilot user attaching a first address follows a change-address flow. \texttt{POST /api/login} accepts the username or email and password. When a challenge is required, \texttt{POST /api/code} completes the second step. Password recovery uses \texttt{/api/mail} and \texttt{/api/reset} (Microsoft, n.d.-a).
+
+\sub{Document requests}
+\begin{tabularx}{\linewidth}{@{}p{70mm}X@{}}
+\toprule\textbf{Method and route}&\textbf{Behaviour}\\\midrule
+\texttt{GET /api/files} & Lists visible files and revision metadata. \\
+\texttt{POST /api/files} & Creates a file from a multipart upload. \\
+\texttt{POST /api/files/\{id\}/versions} & Appends an authorized replacement. \\
+\texttt{GET /api/files/\{id\}/versions/\{n\}} & Opens a specific version after an access check. \\
+\texttt{POST /api/files/\{id\}/access} & Changes a direct grant on a document or folder. \\
+\texttt{POST /api/change} & Moves, restores, stars or removes a file. \\
+\texttt{GET /api/log} & Returns the latest relevant audit entries. \\\bottomrule
+\end{tabularx}
+
+\note{API reference. Braces identify route parameters.}
+A missing session returns 401. A forbidden update returns 403. An unavailable download returns 404. The client should reload after a metadata conflict (409). A 429 response means the email request limit has been reached. A storage or mail outage can produce 503.
+
+\h{5.4 Permission resolution}
+\sub{An example with two independent grants}
+Antoni shares the parent folder with Fabian as Editor. He separately grants Viewer access on a document inside it. The resulting role is Editor. After removal of the parent grant, Fabian retains direct Viewer access. Removing that last grant prevents future downloads.
+
+\fig{.49}{permissions}{Figure 3. The owner can inspect the effective role and the source of inherited access in the sharing dialog.}
+
+The server loads direct grants for the requesting account and walks the child relationships. A descendant first acquires the parent's role. If an Editor path reaches a Viewer, it upgrades that effective permission. The service uses the resulting map when listing files, reading historical versions and authorizing an update.
+
+The owner sees the list of recipients. Other users see shared content within the permitted subtree. The server hides inaccessible ancestors. A shared subtree becomes a root in the recipient's view when its parent is private. Moving a document out of the subtree removes inherited access on the next request while preserving independent direct grants.
+
+\h{6. Results and evaluation}
+\sub{6.1 Overall outcome}
+The application supports a complete file exchange under one HTTPS hostname. The live configuration uses App Service storage and SQLite. The repository also contains adapters for Azure SQL and Blob Storage. We evaluated the deployed configuration and an isolated local instance rather than combining their results as if both used the same infrastructure.
+
+\sub{6.2 Evidence against the acceptance measures}
+\begin{tabularx}{\linewidth}{@{}lp{30mm}X@{}}
+\toprule\textbf{ID}&\textbf{Where}&\textbf{Observed result}\\\midrule
+R1 & Azure & The health endpoint responded. Anonymous listing returned 401. All three pilot accounts signed in. \\
+R2 & Local Mailpit & A new account could not sign in before verification. Email login, reset and the second-factor challenge passed. \\
+R3 & Both & Direct sharing and revocation worked on Azure. Local tests also verified nested updates, moves and fallback to a direct Viewer grant. \\
+R4 & Local API & Earlier downloads retained the uploaded bytes. Version 4 reproduced version 1 after two replacements and a restore. \\
+R5 & Local API & The owner's LogBook contained a denied operation on the test document. UTC values ended in Z. \\
+R6 & Chromium & A held response kept submission disabled. A second attempt created no extra request. Success led to sign-in. A simulated HTTP 503 kept the data and enabled retry. \\\bottomrule
+\end{tabularx}
+\note{Table 4. Observations from the December 2026 checks. The local suite is in tests/smoke.py and tests/signup.cjs.}
+
+The public folder test created a temporary folder, granted access, checked visibility from a second account and revoked it. The same test removed its temporary objects. These observations cover the tested workflows. No customer satisfaction score, availability percentage or external email delivery rate was measured.
+
+\h{7. Summary}
+\sub{Achievements}
+A recipient can discover the latest version, inspect older work and contribute a correction when authorized. An owner can share an evolving folder without repeating the same operation on each upload. The access window makes the distinction between a role and its source visible. The server checks authorization independently of the interface.
+
+\sub{Technical trade-offs}
+A single application and a small relational database are straightforward to run for a class. A local development environment can reproduce account flows with Mailpit, and an isolated dataset makes it possible to repeat destructive tests safely. The same choices limit the hosted system. A process-local write lock cannot coordinate multiple instances. A folder traversal currently reads the folder hierarchy for users with grants. Its cost should be measured before scaling.
+
+The file store and relational database cannot commit one atomic transaction across both resources. A storage write followed by a failed metadata insert can leave an orphan. Conversely, an unsuccessful physical delete after a purge can leave bytes without a metadata row. The next operating procedure should reconcile both directions and record what needs review.
+
+\sub{Perspectives}
+A practical next experiment would copy a consistent backup to an isolated instance and compare revision identifiers, byte counts and access decisions. A load test should include multiple contributors updating the same file. Migration to managed SQL and Blob Storage would need a mapping for every revision and a rollback plan. The project should retain the original installation until the migrated copy passes the same tests.
+
+\sub{Learning outcomes}
+The delayed registration case taught us to distinguish acceptance of a click, completion of an HTTP request and receipt of a message. The folder tests showed why a denial after one grant disappears is only correct when no other grant survives. Both lessons translate directly into regression tests and clearer feedback for the person using the system.
+
+\h{8. References}
+\refs
+
+\h{Annex A. Project brief}
+\note{Source: Cloud Computing Systems laboratory, Design a data exchange system.}
+\begin{quotation}
+The assignment calls for a cloud service that exchanges documents and photographs with computers, tablets and phones over HTTPS. Users must be able to sign in, list files, upload, download and sign out. The system must log account and file operations.
+
+The assessment also considers per-user permissions, version history with dates and sizes, and the ability to store the log in a database.
+\end{quotation}
+\sub{Traceability}
+The exchange and protocol requirements map to R1 and R3. The history requirement maps to R4. Account and authorization checks appear in R2 and R3, while the database LogBook maps to R5. The team added R6 after observing a delay between submitting the form and seeing the response.
+
+The submitted source tree includes the ASP.NET Core application in \texttt{CloudBox/}, operating scripts in \texttt{scripts/} and \texttt{deploy/}, and executable checks in \texttt{tests/}. The separate final report contains the user-facing account and sharing walkthrough.
+
+\h{Annex B. Installation and test procedure}
+\sub{Local instance}
+From the repository root, install the .NET 10 SDK, Bash, OpenSSL and either Mailpit or Docker Compose. Use a disposable directory when running acceptance tests. Open two terminals with the same absolute \texttt{DataDirectory} value. Use the first terminal for the server and the second for the commands below.
+\begin{verbatim}
+export DataDirectory="$(mktemp -d)"
+echo "$DataDirectory"
+./scripts/local.sh
+\end{verbatim}
+In the second terminal, set \texttt{DataDirectory} to the printed path before running these commands. The first test creates test users. The optional demonstration adds a shared two-version PDF.
+\begin{verbatim}
+python3 tests/smoke.py
+python3 tests/smoke.py --demo
+node tests/signup.cjs
+node tests/ui.cjs
+\end{verbatim}
+The browser tests require Playwright and Chromium. The local client listens at \url{https://localhost:7443}. Only the local test instance uses the self-signed certificate. Open \url{http://127.0.0.1:8025} for Mailpit. Anyone with local inbox access can read captured sign-in codes.
+
+\sub{Containers and hosted updates}
+Alternatively, run \texttt{docker compose up -d --build}. The web container and Mailpit use a dedicated volume for application data. Stop conflicting local services first. Use \texttt{docker compose down} to stop the stack without deleting the volume.
+
+Before updating an existing F1 instance, preserve the current package and back up the database together with its revision folder. Check the subscription, resource group and site. The update script scans the package before deployment. Check the active client, feature settings and a signed-in file operation after startup. Do not copy pilot passwords or private certificates into a release.
+
+\h{Annex C. Two-account demonstration}
+\fig{.9}{grid}{Figure 4. Grid view in a local demonstration. The two PDF files and image appear in the same folder.}
+\sub{Owner session}
+Sign in as the owner. In My files, create a folder and upload a PDF. Wait for the upload to finish. Open the sharing dialog, enter the second account's username and choose Viewer. Check that the owner and recipient both appear. Verify the source of any inherited permissions before proceeding.
+
+\sub{Recipient session}
+Use a second browser profile. Open Shared with me, select the folder and download the PDF. Ask the owner to promote the recipient to Editor. Refresh the library, select Upload new version and provide another PDF. Verify that both entries are downloadable. If the owner removes the folder grant, check whether independent file grants remain.
+
+\sub{Finish and inspect}
+Return to the owner session and restore the first version. Confirm that the restored bytes appear under a new number. Remove the last applicable grant. A fresh request from the recipient should no longer return the document. Open Activity, compare the account and time of the operation, then sign out of both profiles.
+\end{document}
