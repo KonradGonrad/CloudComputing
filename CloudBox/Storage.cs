@@ -1,12 +1,19 @@
 using Azure.Storage.Blobs;
 public interface IStorage
 {
+    Task Remove(Guid id);
     Task<string> Put(Guid document, Stream data, CancellationToken token);
     Task<Stream> Open(Guid document, string version, CancellationToken token);
 }
 
 public class DiskStorage(string root) : IStorage
 {
+    public Task Remove(Guid id)
+    {
+        var path = Path.Combine(root, id.ToString());
+        if (Directory.Exists(path)) Directory.Delete(path, true);
+        return Task.CompletedTask;
+    }
     public async Task<string> Put(Guid document, Stream data, CancellationToken token)
     {
         var dir = Directory.CreateDirectory(Path.Combine(root, document.ToString()));
@@ -26,6 +33,16 @@ public class DiskStorage(string root) : IStorage
 
 public class BlobStorage(string connection) : IStorage
 {
+    public async Task Remove(Guid id)
+    {
+        var name = id.ToString();
+        var blob = container.GetBlobClient(name);
+        await blob.DeleteIfExistsAsync();
+        await foreach (var item in container.GetBlobsAsync(new Azure.Storage.Blobs.Models.GetBlobsOptions { States = Azure.Storage.Blobs.Models.BlobStates.Version, Prefix = name }))
+            if (item.Name == name && item.VersionId != null)
+                await blob.WithVersion(item.VersionId).DeleteIfExistsAsync();
+    }
+
     private readonly BlobContainerClient container = new(connection, "documents");
     public async Task<string> Put(Guid document, Stream data, CancellationToken token)
     {

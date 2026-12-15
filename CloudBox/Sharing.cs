@@ -9,12 +9,12 @@ public static class Sharing
         {
             var actor = ctx.User.Identity!.Name!;
             var doc = await db.Documents.FindAsync(id);
-            if (doc?.Owner != actor)
+            if (doc?.Owner != actor || doc.Deleted != null)
             {
                 await Drive.Record(db, actor, "share", "denied", id);
                 return Results.StatusCode(403);
             }
-            var user = await users.FindByNameAsync(input.Name);
+            var user = await Accounts.Lookup(users, input.Name);
             if (user?.UserName == null || user.UserName == actor || input.Role is not ("read" or "update" or "remove"))
                 return Results.BadRequest("Choose another account and a valid permission.");
             var grant = await db.Grants.FindAsync(id, user.UserName);

@@ -2,11 +2,11 @@ using Microsoft.EntityFrameworkCore;
 
 public static class Drive
 {
-    const long MaxBytes = 20_000_000;
+
     static readonly string[] Extensions = [".pdf", ".docx", ".jpg", ".jpeg", ".png"];
     static string Actor(HttpContext c) => c.User.Identity!.Name!;
-    static IQueryable<Document> Visible(DriveDb db, string actor) =>
-        db.Documents.Where(d => d.Owner == actor || db.Grants.Any(g => g.DocumentId == d.Id && g.User == actor));
+    public static IQueryable<Document> Visible(DriveDb db, string actor) =>
+        db.Documents.Where(d => d.Owner == actor || d.Deleted == null && db.Grants.Any(g => g.DocumentId == d.Id && g.User == actor));
 
     public static void MapDrive(this WebApplication app)
     {
@@ -15,7 +15,10 @@ public static class Drive
         {
             var actor = Actor(c);
             var files = await Visible(db, actor).OrderBy(f => f.Name).Select(f => new {
-                f.Id, f.Name, f.Owner, canUpdate = f.Owner == actor || db.Grants.Any(g => g.DocumentId == f.Id && g.User == actor && g.CanUpdate),
+                f.Id, f.Name, f.Owner, f.Deleted, folderId = f.Owner == actor ? f.FolderId : null,
+                star = db.Stars.Any(s => s.DocumentId == f.Id && s.User == actor),
+                grants = db.Grants.Where(g => g.DocumentId == f.Id && db.Documents.Any(d => d.Id == g.DocumentId && d.Owner == actor)).Select(g => new { g.User, g.CanUpdate }).ToList(),
+                canUpdate = f.Owner == actor || db.Grants.Any(g => g.DocumentId == f.Id && g.User == actor && g.CanUpdate),
                 versions = db.Revisions.Where(v => v.DocumentId == f.Id).OrderByDescending(v => v.Number).Select(v => new { v.Number, v.Bytes, v.Created }).ToList()
             }).ToListAsync();
             await Record(db, actor, "list", "ok");
@@ -39,7 +42,7 @@ public static class Drive
     static async Task<IResult> Download(Guid id, int number, DriveDb db, IStorage store, HttpContext c)
     {
         var actor = Actor(c);
-        var doc = await Visible(db, actor).SingleOrDefaultAsync(d => d.Id == id);
+        var doc = await Visible(db, actor).SingleOrDefaultAsync(d => d.Id == id && d.Deleted == null);
         var rev = doc == null ? null : await db.Revisions.SingleOrDefaultAsync(v => v.DocumentId == id && v.Number == number);
         if (doc == null || rev == null)
         {
@@ -48,6 +51,14 @@ public static class Drive
         }
         var stream = await store.Open(id, rev.StorageId, c.RequestAborted);
         await Record(db, actor, "download opened", "ok", id, number);
+        if (c.Request.Query.ContainsKey("preview"))
+        {
+            var type = Path.GetExtension(doc.Name).ToLowerInvariant() switch
+            {
+                ".jpg" or ".jpeg" => "image/jpeg", ".png" => "image/png", ".pdf" => "application/pdf", _ => "application/octet-stream"
+            };
+            return Results.File(stream, type);
+        }
         return Results.File(stream, "application/octet-stream", doc.Name);
     }
 
@@ -55,21 +66,29 @@ public static class Drive
     {
         string actor = Actor(c), action = id.HasValue ? "update" : "upload";
         var doc = id.HasValue ? await db.Documents.FindAsync(id.Value) : null;
-        if (id.HasValue && (doc == null || doc.Owner != actor && !await db.Grants.AnyAsync(g => g.DocumentId == id && g.User == actor && g.CanUpdate)))
+        if (id.HasValue && (doc == null || doc.Deleted != null || doc.Owner != actor && !await db.Grants.AnyAsync(g => g.DocumentId == id && g.User == actor && g.CanUpdate)))
         {
             await Record(db, actor, action, "denied", id);
             return Results.StatusCode(403);
         }
         var file = c.Request.HasFormContentType ? (await c.Request.ReadFormAsync()).Files.GetFile("file") : null;
         var name = Path.GetFileName(file?.FileName ?? "");
-        if (file == null || file.Length is < 1 or > MaxBytes || name.Length > 200 ||
+        var limits = c.RequestServices.GetRequiredService<Limits>();
+        if (file == null || file.Length < 1 || file.Length > limits.File || name.Length > 200 ||
             !Extensions.Contains(Path.GetExtension(name), StringComparer.OrdinalIgnoreCase) ||
             doc != null && !string.Equals(Path.GetExtension(name), Path.GetExtension(doc.Name), StringComparison.OrdinalIgnoreCase))
         {
             await Record(db, actor, action, "invalid file", id);
-            return Results.BadRequest("Choose a supported file of up to 20 MB. Updates must retain the extension.");
+            return Results.BadRequest("Choose a supported file within your upload limit. Updates must retain the extension.");
         }
         var target = doc ?? new Document { Id = Guid.NewGuid(), Owner = actor, Name = name };
+        if (doc == null && c.Request.Query.TryGetValue("folder", out var folder))
+        {
+            if (!Guid.TryParse(folder, out var parent) || !await db.Folders.AnyAsync(f => f.Owner == actor && f.Id == parent))
+                return Results.BadRequest("Invalid folder.");
+            target.FolderId = parent;
+        }
+        if (await Library.Used(db, target.Owner) + file.Length > limits.Quota) return Results.BadRequest("Storage quota exceeded.");
         var number = (await db.Revisions.Where(v => v.DocumentId == target.Id).MaxAsync(v => (int?)v.Number) ?? 0) + 1;
         using var source = file.OpenReadStream();
         string key;
