@@ -5,3 +5,13 @@ App_Data/
 *.user
 .DS_Store
 *.pfx
+.env.*
+!.env.example
+*.password
+*.pem
+*.key
+*.p12
+*.publishsettings
+*.pubxml.user
+.azure/
+appsettings.Local.json

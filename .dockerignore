@@ -1,0 +1,11 @@
+**
+!CloudBox/
+!CloudBox/*.cs
+!CloudBox/*.csproj
+!CloudBox/wwwroot/
+!CloudBox/wwwroot/**
+!scripts/
+!scripts/local.sh
+CloudBox/App_Data/
+CloudBox/bin/
+CloudBox/obj/
